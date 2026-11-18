@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import os
 from pathlib import Path
+import platform
 import re
 import shutil
 import subprocess
@@ -33,24 +34,42 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 INSTALLER = REPO_ROOT / "scripts" / "install.sh"
 
 VERSION = "9.9.9"
-CLI_ASSET = f"opencenter-{VERSION}-linux-amd64"
-PLUGIN_ASSET = f"opencenter-local-{VERSION}-linux-amd64"
+
+# The installer derives its asset names from `uname`, so the stub has to serve
+# the host's own platform. Hard-coding one platform makes these tests pass only
+# on that platform: pinned to linux-amd64 they 404'd on every Apple-silicon
+# machine, because the installer asked for opencenter-9.9.9-darwin-arm64.
+# Mirrors the `case` arms in scripts/install.sh.
+_OS_ALIASES = {"Linux": "linux", "Darwin": "darwin"}
+_ARCH_ALIASES = {"x86_64": "amd64", "AMD64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
+OS = _OS_ALIASES[platform.system()]
+ARCH = _ARCH_ALIASES[platform.machine()]
 
 CLI_BYTES = b"#!/bin/sh\necho cli-stub\n"
 PLUGIN_BYTES = b"#!/bin/sh\necho plugin-stub\n"
 TAMPERED_PLUGIN = b"#!/bin/sh\necho evil\n"
 
 
-def release_tree(tamper_plugin: bool = False) -> dict[str, bytes]:
+def release_assets(version: str) -> tuple[str, str]:
+    """The CLI and plugin asset names the installer asks *version* for."""
+    number = version.removeprefix("v")
+    return (
+        f"opencenter-{number}-{OS}-{ARCH}",
+        f"opencenter-local-{number}-{OS}-{ARCH}",
+    )
+
+
+def release_tree(tamper_plugin: bool = False, version: str = VERSION) -> dict[str, bytes]:
     """Build the asset set one GitHub release would serve."""
+    cli_asset, plugin_asset = release_assets(version)
     plugin = TAMPERED_PLUGIN if tamper_plugin else PLUGIN_BYTES
     manifest = (
-        f"{hashlib.sha256(CLI_BYTES).hexdigest()}  {CLI_ASSET}\n"
-        f"{hashlib.sha256(PLUGIN_BYTES).hexdigest()}  {PLUGIN_ASSET}\n"
+        f"{hashlib.sha256(CLI_BYTES).hexdigest()}  {cli_asset}\n"
+        f"{hashlib.sha256(PLUGIN_BYTES).hexdigest()}  {plugin_asset}\n"
     ).encode()
     return {
-        CLI_ASSET: CLI_BYTES,
-        PLUGIN_ASSET: plugin,
+        cli_asset: CLI_BYTES,
+        plugin_asset: plugin,
         # The installer probes this exact name to decide whether a tag exists.
         "checksums.txt": manifest,
     }
@@ -98,13 +117,14 @@ class _Server:
         self.httpd.server_close()
         self.thread.join(timeout=5)
 
-    def __init__(self, assets: dict[str, bytes]) -> None:
+    def __init__(self, assets: dict[str, bytes], version: str = VERSION) -> None:
         self.assets = assets
+        self.version = version
 
     @property
     def base_url(self) -> str:
         host, port = self.httpd.server_address[:2]
-        return f"http://{host}:{port}/repo/releases/download/v{VERSION}"
+        return f"http://{host}:{port}/repo/releases/download/v{self.version.removeprefix('v')}"
 
 
 def _isolated_env(root: Path) -> dict[str, str]:
@@ -137,44 +157,85 @@ def _isolated_env(root: Path) -> dict[str, str]:
     return env
 
 
-def run_installer(
-    base_url: str,
-    root: Path,
-    *args: str,
-    env: dict[str, str] | None = None,
-    probe_url: str | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """Run the installer against *base_url*, redirected into *root*.
+# The installer text the stubs redirect, and the shape they redirect it to.
+_BASE_URL_ASSIGNMENT = 'BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"'
+_TAG_PROBE = 'if ! curl -sSfI "${BASE_URL}/${CHECKSUMS_ASSET}" >/dev/null 2>&1; then'
+_FALLBACK_TAG_PROBE = (
+    'if curl -sSfI "https://github.com/${REPO}/releases/download/'
+    '${VERSION_NUM}/${CHECKSUMS_ASSET}" >/dev/null 2>&1; then'
+)
 
-    Before using ``BASE_URL`` the installer probes a hardcoded GitHub URL for
-    the release manifest to decide whether the tag exists, so that probe is
-    redirected too -- normally at the same stub, but a missing-manifest test
-    points it at a server that has no manifest.
+
+def stub_script(root: Path, base_url: str, probe_url: str | None = None) -> Path:
+    """Return a copy of the installer whose GitHub endpoints point at the stub.
+
+    Three places reach GitHub and each has to be redirected, or the test passes
+    only while the real repository happens to answer the same way:
+
+    * ``BASE_URL``, the asset download base;
+    * the tag probe, which consults the release manifest before anything is
+      printed or downloaded, so even ``--dry-run`` hits the network;
+    * the unprefixed-tag fallback probe, reached when the first probe fails --
+      which is exactly the path of the "release does not exist" test.
+
+    Before using ``BASE_URL`` the installer probes for the release manifest to
+    decide whether the tag exists, so that probe is redirected too -- normally
+    at the same stub, but a missing-manifest test points it at a server that has
+    no manifest.
     """
     script = INSTALLER.read_text(encoding="utf-8")
     probe = base_url if probe_url is None else probe_url
     script = script.replace(
-        'BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"',
+        _BASE_URL_ASSIGNMENT,
         f'BASE_URL="{base_url}"\nPROBE_URL="{probe}"',
     )
     script = script.replace(
-        'if ! curl -sSfI "${BASE_URL}/${CHECKSUMS_ASSET}" >/dev/null 2>&1; then',
+        _TAG_PROBE,
         'if ! curl -sSfI "${PROBE_URL}/${CHECKSUMS_ASSET}" >/dev/null 2>&1; then',
+    )
+    script = script.replace(
+        _FALLBACK_TAG_PROBE,
+        'if curl -sSfI "${PROBE_URL}/${CHECKSUMS_ASSET}" >/dev/null 2>&1; then',
     )
     assert f'BASE_URL="{base_url}"' in script, "installer download base changed"
     assert 'PROBE_URL="' in script, "installer tag probe changed"
+    assert _TAG_PROBE not in script, "installer tag probe changed"
+    assert _FALLBACK_TAG_PROBE not in script, "installer unprefixed-tag probe changed"
     script_path = root / "install-under-test.sh"
     script_path.write_text(script, encoding="utf-8")
+    return script_path
+
+
+def _run_script(
+    script_path: Path,
+    root: Path,
+    *args: str,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
     run_env = _isolated_env(root)
     run_env.update(env or {})
     return subprocess.run(
-        ["bash", str(script_path), "--version", VERSION, *args],
+        ["bash", str(script_path), *args],
         cwd=root,
         env=run_env,
         check=False,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+    )
+
+
+def run_installer(
+    base_url: str,
+    root: Path,
+    *args: str,
+    env: dict[str, str] | None = None,
+    probe_url: str | None = None,
+    version: str = VERSION,
+) -> subprocess.CompletedProcess[str]:
+    """Run the installer against *base_url*, redirected into *root*."""
+    return _run_script(
+        stub_script(root, base_url, probe_url), root, "--version", version, *args, env=env
     )
 
 
@@ -277,7 +338,13 @@ class InstallerDownloadTests(unittest.TestCase):
 
 
 class InstallerArgumentTests(unittest.TestCase):
-    """Argument handling, with no network access at all."""
+    """Argument handling, with no network access at all.
+
+    The tests that reach version resolution -- which probes the release
+    manifest before anything is printed -- run against the stub instead of
+    GitHub: a live probe makes them pass or fail on the state of the real
+    repository's releases, not on the installer's logic.
+    """
 
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
@@ -287,15 +354,13 @@ class InstallerArgumentTests(unittest.TestCase):
         self.directory.cleanup()
 
     def run_script(self, *args: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            ["bash", str(INSTALLER), *args],
-            cwd=self.root,
-            env=_isolated_env(self.root),
-            check=False,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-        )
+        """Run the real installer, unpatched.
+
+        Only for paths that resolve before any network contact: argument
+        parsing and ``--help``. Anything that resolves a version goes through
+        the stub instead.
+        """
+        return _run_script(INSTALLER, self.root, *args)
 
     def test_missing_option_value_prints_usage_not_unbound_variable(self) -> None:
         for option in ("--version", "--bin-dir", "--plugins-dir"):
@@ -310,7 +375,11 @@ class InstallerArgumentTests(unittest.TestCase):
         self.assertIn("Unknown argument", result.stdout)
 
     def test_dry_run_reports_target_release_without_installing(self) -> None:
-        result = self.run_script("--dry-run", "--version", "v1.0.0-rc07")
+        version = "v1.0.0-rc07"
+        with _Server(release_tree(version=version), version=version) as server:
+            result = run_installer(
+                server.base_url, self.root, "--dry-run", version=version
+            )
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("Target Release:  v1.0.0-rc07", result.stdout)
         self.assertFalse((self.root / "bin" / "opencenter").exists())
@@ -318,8 +387,13 @@ class InstallerArgumentTests(unittest.TestCase):
     def test_unknown_version_fails_before_dry_run_return(self) -> None:
         # A nonexistent version must be reported even in dry-run mode: the
         # original ordering returned early and printed a plan for a release that
-        # does not exist.
-        result = self.run_script("--dry-run", "--version", "98765.0.0")
+        # does not exist. The stub has no assets, so neither tag spelling
+        # resolves -- and nothing is fetched from GitHub to find out.
+        version = "98765.0.0"
+        with _Server({}, version=version) as server:
+            result = run_installer(
+                server.base_url, self.root, "--dry-run", version=version
+            )
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertIn("not found", result.stdout.lower())
 
@@ -329,7 +403,11 @@ class InstallerArgumentTests(unittest.TestCase):
         self.assertIn("--plugins-dir", result.stdout)
 
     def test_bare_version_form_is_normalized_to_a_tag(self) -> None:
-        result = self.run_script("--dry-run", "--version", "1.0.0-rc07")
+        version = "1.0.0-rc07"
+        with _Server(release_tree(version="v" + version), version="v" + version) as server:
+            result = run_installer(
+                server.base_url, self.root, "--dry-run", version=version
+            )
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("v1.0.0-rc07", result.stdout)
 

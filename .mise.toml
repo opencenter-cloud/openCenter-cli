@@ -8,7 +8,7 @@ sops = "3.13.3"
 pre-commit = "latest"
 "go:golang.org/x/vuln/cmd/govulncheck" = "latest"
 "aqua:gitleaks/gitleaks" = "latest"
-go = "1.27.3"
+go = "1.27.4"
 
 [env]
 # Override the default config directory via environment for reproducible tests

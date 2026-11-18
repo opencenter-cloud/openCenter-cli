@@ -8,7 +8,7 @@ repos:
       - id: gofmt
         name: gofmt (staged Go files)
         # Stock `gofmt -l` lists unformatted files but always exits 0, and the
-        # mise-pinned Go toolchain (go = "1.27.3" in .mise.toml) has no --fail
+        # mise-pinned Go toolchain (go = "1.27.4" in .mise.toml) has no --fail
         # flag. This wrapper prints offending paths and exits 1 so the commit is
         # blocked. gofmt is resolved via the mise shim on PATH, matching the vale
         # hook convention below.

@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-11-05
+last_updated: 2026-11-18
 id: mise-tasks
 title: "Mise Tasks Reference"
 sidebar_label: Mise Tasks
@@ -16,7 +16,7 @@ tags: [mise, build, tasks, reference]
 
 | Tool | Version |
 | --- | --- |
-| `go` | `1.27.3` |
+| `go` | `1.27.4` |
 | `golangci-lint` | `2.14.0` |
 | `vale` | `3.23.0` |
 | `kubectl` | `latest` |

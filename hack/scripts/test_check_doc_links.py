@@ -74,10 +74,16 @@ class PortabilityTests(unittest.TestCase):
         return path
 
     def docs(self) -> Path:
-        """The documentation root, created on first use."""
+        """The documentation root, created on first use.
+
+        Resolved, because the helpers under test resolve the root they are given
+        and return paths beneath that resolved spelling. Passing the raw temp
+        path back to ``relative_to`` fails outright on macOS, where the temp
+        directory sits under the ``/tmp`` -> ``/private/tmp`` symlink.
+        """
         root = self.root / "docs"
         root.mkdir(parents=True, exist_ok=True)
-        return root
+        return root.resolve()
 
     def write_docs(self, name: str, text: str) -> Path:
         """Write a page under the documentation root, creating parent dirs."""

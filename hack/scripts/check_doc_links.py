@@ -153,7 +153,15 @@ def reachability(root: Path, entrypoint: str, exclude: tuple[str, ...]) -> list[
     every one of its own links resolves, which is why link validity alone is not
     enough: the 7 release notes under ``docs/release/`` passed the link check while
     nothing linked to them.
+
+    ``root`` is resolved because the walk below compares collected pages against
+    link targets that went through ``Path.resolve()``. Give the two sides
+    different spellings and no target ever matches a page, which reports a fully
+    linked tree as entirely orphaned. On macOS a path under ``/tmp`` or ``/var``
+    is exactly that split -- both are symlinks onto ``/private`` -- so any repo
+    living beneath one reported every page unreachable.
     """
+    root = root.resolve()
     entry = root / entrypoint
     if not entry.is_file():
         return [Issue(root, 0, f"entrypoint {entrypoint} does not exist")]

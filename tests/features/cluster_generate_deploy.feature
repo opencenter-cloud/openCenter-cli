@@ -132,8 +132,12 @@ Feature: GitOps generation and deployment
   # Destroy
   # ---------------------------------------------------------------------------
 
+  # --remove-files is cluster-scoped: destroy deletes this cluster's config,
+  # blueprint and GitOps trees, but must spare the organization GitOps worktree
+  # (gitops.repository.local_dir, the fixture's "<<tmp>>/opencenter-demo") that
+  # every cluster in the organization shares.
   @destroy @priority7
-  Scenario: Destroy removes config and GitOps directory
+  Scenario: Destroy removes the cluster's config and GitOps trees and spares the shared worktree
     Given an empty directory "<<tmp>>/opencenter-demo"
     And a file "<<tmp>>/conf/demo.yaml" with content:
       """
@@ -147,6 +151,10 @@ Feature: GitOps generation and deployment
     Then the command should succeed
     And a file "<<tmp>>/conf/demo.yaml" should not exist
     And a directory "<<tmp>>/opencenter-demo" should exist
+    And a directory "<<tmp>>/conf/clusters/blueprints/opencenter/demo" should not exist
+    And a directory "<<tmp>>/conf/clusters/gitops/opencenter/infrastructure/clusters/demo" should not exist
+    And a directory "<<tmp>>/conf/clusters/gitops/opencenter/applications/overlays/demo" should not exist
+    And a directory "<<tmp>>/conf/clusters/gitops/opencenter" should exist
 
   # ---------------------------------------------------------------------------
   # Organization-based generate

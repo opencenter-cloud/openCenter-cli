@@ -186,20 +186,26 @@ func WriteOwnershipStateAtomic(root string, state OwnershipState) error {
 
 func rejectSymlinkPath(root, target string, final bool) error {
 	root = filepath.Clean(root)
-	if rel, err := filepath.Rel(root, target); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+	rel, relErr := filepath.Rel(root, target)
+	if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
 		return fmt.Errorf("path %q escapes overlay root", target)
 	}
 	if info, err := os.Lstat(root); err == nil && info.Mode()&os.ModeSymlink != 0 {
 		return fmt.Errorf("refusing symlinked overlay root %s", root)
 	}
-	for current := filepath.Dir(target); current != root; current = filepath.Dir(current) {
+	// Walk only the components below the root, never above it. Anything above
+	// the root is out of this guard's reach anyway: on macOS every path lives
+	// under /tmp or /var, which are symlinks onto /private, so walking upward
+	// refused every write in a temporary tree. What matters is inside the root,
+	// where a symlinked component would redirect the write outside it.
+	// rel is relative and inside the root (checked above), so Dir walks up to
+	// "." and stops there; for target == root there is nothing between them.
+	for dir := filepath.Dir(rel); dir != "." && dir != string(filepath.Separator); dir = filepath.Dir(dir) {
+		current := filepath.Join(root, dir)
 		if info, err := os.Lstat(current); err == nil && info.Mode()&os.ModeSymlink != 0 {
 			return fmt.Errorf("refusing symlink in ownership state path %s", current)
 		} else if err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("inspect ownership state path %s: %w", current, err)
-		}
-		if filepath.Dir(current) == current {
-			break
 		}
 	}
 	if final {

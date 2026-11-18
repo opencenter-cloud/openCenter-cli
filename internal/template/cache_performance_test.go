@@ -24,6 +24,74 @@ import (
 	"time"
 )
 
+// bestRoundRenderDurations times iterations renders through a cached engine and
+// an uncached one, alternating the two for the given number of rounds, and
+// returns the fastest round each engine completed.
+//
+// A wall-clock benchmark can't trust a single sample. `mise run test-race` runs
+// every package concurrently under -race, so the OS starves this test's
+// goroutine at will and one descheduled stretch inflates the round it lands in
+// by orders of magnitude -- enough to report the cached engine several times
+// *slower* than the uncached one, which is not a regression the cache has.
+//
+// Two properties make the comparison trustworthy without changing what any
+// caller asserts:
+//
+//   - Both engines are warmed before anything is timed. The first render of a
+//     template parses it, and the very first render pays one-time lazy setup
+//     (sprig function wiring, regex compilation, the metrics collector).
+//     Measured cold, that cost falls on whichever engine runs first, which is
+//     the cached one -- the wrong side of the comparison.
+//   - Rounds alternate, so any sustained load is spread over both engines
+//     equally, and the minimum discards the rounds a stall happened to land on.
+func bestRoundRenderDurations(
+	t *testing.T,
+	ctx context.Context,
+	templatePaths []string,
+	data interface{},
+	iterations, rounds int,
+) (withCache, withoutCache time.Duration) {
+	t.Helper()
+
+	renderAll := func(engine *GoTemplateEngine) {
+		for i := 0; i < iterations; i++ {
+			for _, templatePath := range templatePaths {
+				if _, err := engine.Render(ctx, templatePath, data); err != nil {
+					t.Fatalf("render failed: %v", err)
+				}
+			}
+		}
+	}
+
+	engineWithCache := NewGoTemplateEngine()
+	engineWithCache.SetCacheEnabled(true)
+	engineWithoutCache := NewGoTemplateEngine()
+	engineWithoutCache.SetCacheEnabled(false)
+
+	for _, engine := range []*GoTemplateEngine{engineWithCache, engineWithoutCache} {
+		renderAll(engine)
+	}
+
+	const maxDuration = time.Duration(1<<63 - 1)
+	durationWithCache := maxDuration
+	durationWithoutCache := maxDuration
+	for r := 0; r < rounds; r++ {
+		startWithCache := time.Now()
+		renderAll(engineWithCache)
+		if d := time.Since(startWithCache); d < durationWithCache {
+			durationWithCache = d
+		}
+
+		startWithoutCache := time.Now()
+		renderAll(engineWithoutCache)
+		if d := time.Since(startWithoutCache); d < durationWithoutCache {
+			durationWithoutCache = d
+		}
+	}
+
+	return durationWithCache, durationWithoutCache
+}
+
 // TestCachePerformanceImprovement validates that template caching provides
 // measurable performance improvements over non-cached rendering.
 // This test ensures that the cache implementation meets the acceptance criteria
@@ -56,38 +124,17 @@ Total: {{.Total}}
 
 	ctx := context.Background()
 	iterations := 100
+	rounds := 5
 
-	// Measure performance with cache enabled
-	engineWithCache := NewGoTemplateEngine()
-	engineWithCache.SetCacheEnabled(true)
-
-	startWithCache := time.Now()
-	for i := 0; i < iterations; i++ {
-		_, err := engineWithCache.Render(ctx, templatePath, data)
-		if err != nil {
-			t.Fatalf("render with cache failed: %v", err)
-		}
-	}
-	durationWithCache := time.Since(startWithCache)
-
-	// Measure performance with cache disabled
-	engineWithoutCache := NewGoTemplateEngine()
-	engineWithoutCache.SetCacheEnabled(false)
-
-	startWithoutCache := time.Now()
-	for i := 0; i < iterations; i++ {
-		_, err := engineWithoutCache.Render(ctx, templatePath, data)
-		if err != nil {
-			t.Fatalf("render without cache failed: %v", err)
-		}
-	}
-	durationWithoutCache := time.Since(startWithoutCache)
+	durationWithCache, durationWithoutCache := bestRoundRenderDurations(
+		t, ctx, []string{templatePath}, data, iterations, rounds,
+	)
 
 	// Calculate performance improvement
 	improvement := float64(durationWithoutCache-durationWithCache) / float64(durationWithoutCache) * 100
 
 	// Log performance metrics
-	t.Logf("Performance Metrics (n=%d):", iterations)
+	t.Logf("Performance Metrics (n=%d, rounds=%d, best round kept):", iterations, rounds)
 	t.Logf("  With Cache:    %v (avg: %v per render)", durationWithCache, durationWithCache/time.Duration(iterations))
 	t.Logf("  Without Cache: %v (avg: %v per render)", durationWithoutCache, durationWithoutCache/time.Duration(iterations))
 	t.Logf("  Improvement:   %.2f%%", improvement)
@@ -174,52 +221,9 @@ func TestCacheEffectivenessWithMultipleTemplates(t *testing.T) {
 	iterations := 50 // Render each template multiple times per round
 	rounds := 5      // Time several rounds and keep the fastest of each
 
-	engineWithCache := NewGoTemplateEngine()
-	engineWithCache.SetCacheEnabled(true)
-	engineWithoutCache := NewGoTemplateEngine()
-	engineWithoutCache.SetCacheEnabled(false)
-
-	renderAll := func(engine *GoTemplateEngine) {
-		for i := 0; i < iterations; i++ {
-			for _, templatePath := range templates {
-				if _, err := engine.Render(ctx, templatePath, data); err != nil {
-					t.Fatalf("render failed: %v", err)
-				}
-			}
-		}
-	}
-
-	// Warm both engines before timing. The first render of each template
-	// parses it, and the very first render pays one-time lazy setup (sprig
-	// function wiring, regex compilation, the metrics collector). Without a
-	// warm-up that cost is charged to whichever engine runs first, which used
-	// to be the cached one -- the wrong side of the comparison.
-	for _, engine := range []*GoTemplateEngine{engineWithCache, engineWithoutCache} {
-		renderAll(engine)
-	}
-
-	// Alternate a cached round and an uncached round, keeping the fastest of
-	// each. A wall-clock benchmark can't trust a single sample: test-race runs
-	// every package concurrently under -race, so the OS starves this test's
-	// goroutine at will and one descheduled stretch inflates that round by
-	// orders of magnitude. Alternating spreads any sustained load over both
-	// engines equally, and the minimum discards rounds a stall landed on.
-	const maxDuration = time.Duration(1<<63 - 1)
-	durationWithCache := maxDuration
-	durationWithoutCache := maxDuration
-	for r := 0; r < rounds; r++ {
-		startWithCache := time.Now()
-		renderAll(engineWithCache)
-		if d := time.Since(startWithCache); d < durationWithCache {
-			durationWithCache = d
-		}
-
-		startWithoutCache := time.Now()
-		renderAll(engineWithoutCache)
-		if d := time.Since(startWithoutCache); d < durationWithoutCache {
-			durationWithoutCache = d
-		}
-	}
+	durationWithCache, durationWithoutCache := bestRoundRenderDurations(
+		t, ctx, templates, data, iterations, rounds,
+	)
 
 	// Calculate performance improvement
 	improvement := float64(durationWithoutCache-durationWithCache) / float64(durationWithoutCache) * 100

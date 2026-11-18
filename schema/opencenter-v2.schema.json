@@ -9778,6 +9778,9 @@
             "admin_password": {
               "type": "string"
             },
+            "admin_user": {
+              "type": "string"
+            },
             "client_secret": {
               "type": "string"
             },

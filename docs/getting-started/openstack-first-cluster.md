@@ -6,7 +6,7 @@ description: "Step-by-step verified guide to bootstrapping, configuring, and dep
 doc_type: tutorial
 audience: "platform engineers, operators, openCenter users"
 tags: [openstack, deployment, kubernetes, doritos, tutorial, rc08]
-last_updated: 2026-11-02
+last_updated: 2026-11-17
 ---
 
 # Deploy an OpenStack Cluster: Verified Walkthrough
@@ -273,12 +273,22 @@ Next, configure the required administrator password, administrative contact, Git
 
 ### 1. Keycloak Admin Password
 
-Keycloak manages identity and SSO across the cluster. Set a cryptographically secure random password:
+Keycloak manages identity and SSO across the cluster. This is the master-realm
+administrator (`oc-admin` by default, overridable with
+`secrets.keycloak.admin_user`): it is what logs into
+`https://auth.<cluster-fqdn>/admin/master/console`. Set a cryptographically secure random password:
 
 ```bash
 opencenter cluster set $ORG/$CLUSTER \
   "secrets.keycloak.admin_password=$(openssl rand -base64 24)"
 ```
+
+Until you do, the credential Secret is withheld and the operator falls back to
+its own `temp-admin` user with a random password, stored in the
+`keycloak-initial-admin` Secret in the `keycloak` namespace. The operator creates
+the user once and never reads the Secret again, so changing this value after
+deployment does not rotate the live password. See
+[Keycloak → Credentials](../reference/services/keycloak.md#credentials-which-secret-feeds-what).
 
 ### 2. GitOps Authentication Token
 

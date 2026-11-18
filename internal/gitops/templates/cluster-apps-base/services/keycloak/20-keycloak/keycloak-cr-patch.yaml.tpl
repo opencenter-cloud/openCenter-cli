@@ -10,7 +10,25 @@ spec:
   # Deployment configuration
   startOptimized: {{ .OpenCenter.Services.keycloak.StartOptimized }}
   instances: {{ .OpenCenter.Services.keycloak.Instances }}
-  
+
+  # Master-realm administrator. Absent this block the operator bootstraps its
+  # own: it creates a `temp-admin` user with a random password and writes them
+  # to Secret <name>-initial-admin, which operators then have to go dig out of
+  # the cluster. Naming our own Secret here suppresses that (the operator's
+  # admin-Secret dependent resource is disabled when the secret is not
+  # <name>-initial-admin) and puts the credential in Git under SOPS instead.
+  # The field is `bootstrapAdmin.user.secret` -- a bare Secret NAME, not a
+  # "secret/key" pair, and not `usernameSecret`/`passwordSecret` like the db
+  # block below. The Secret supplies the fixed keys `username` and `password`.
+  # Upstream documents this as "will be used only for initial cluster creation":
+  # the operator creates the user once and never re-reads the Secret, so
+  # editing the Secret does not rotate the live credential.
+  {{- if keycloakAdminBootstrapConfigured }}
+  bootstrapAdmin:
+    user:
+      secret: {{ dedicatedSecretFilename "keycloak-admin" | trimSuffix ".yaml" }}
+  {{- end }}
+
   # Resource limits for production
   resources:
     requests:

@@ -209,7 +209,23 @@ type KeycloakSecrets struct {
 	// client_id, so reusing ClientSecret makes Grafana's exchange fail with
 	// invalid_client.
 	GrafanaClientSecret string `yaml:"grafana_client_secret,omitempty" json:"grafana_client_secret,omitempty"`
-	AdminPassword       string `yaml:"admin_password,omitempty" json:"admin_password,omitempty"`
+	// AdminUser and AdminPassword are the master-realm administrator the
+	// Keycloak operator bootstraps through the CR's
+	// spec.bootstrapAdmin.user.secret. They are materialized as the
+	// SOPS-encrypted Secret
+	// services/keycloak/20-keycloak/keycloak-admin-credentials.yaml, which that
+	// stage's Flux Kustomization decrypts with the sops-age key. The Secret must
+	// carry the keys `username` and `password`: the operator resolves those key
+	// names itself, so they are a fixed contract, not a free choice.
+	//
+	// Naming a Secret here also stops the operator from creating its own
+	// `<name>-initial-admin` Secret with a random `temp-admin` password.
+	//
+	// The operator creates the user once and never updates it from the Secret,
+	// so changing admin_password later does not rotate the live credential;
+	// delete the master-realm user (or its credential) to re-apply.
+	AdminUser     string `yaml:"admin_user,omitempty" json:"admin_user,omitempty"`
+	AdminPassword string `yaml:"admin_password,omitempty" json:"admin_password,omitempty"`
 }
 
 type HeadlampSecrets struct {

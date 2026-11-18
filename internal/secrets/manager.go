@@ -234,7 +234,7 @@ func (m *DefaultSecretsManager) SyncSecrets(ctx context.Context, opts SyncOption
 				break
 			}
 		}
-		outcome, err := m.syncServiceManifestOutcome(ctx, serviceName, artifact.Payload, fullPath, ageKey, cfg, opts.DryRun, opts.Force, record)
+		outcome, err := m.syncServiceManifestOutcome(ctx, serviceName, artifact.Payload, fullPath, ageKey, cfg, opts.DryRun, opts.Force, record, overlayPath)
 		if err != nil {
 			result.Errors = append(result.Errors, SyncError{FilePath: fullPath, Service: artifact.TargetService, Error: err})
 			continue
@@ -1637,7 +1637,7 @@ const (
 	syncUpdated
 )
 
-func (m *DefaultSecretsManager) syncServiceManifestOutcome(ctx context.Context, service string, secrets map[string]interface{}, manifestPath, ageKey string, cfg *v2.Config, dryRun, force bool, record secretartifacts.OwnershipArtifact) (syncOutcome, error) {
+func (m *DefaultSecretsManager) syncServiceManifestOutcome(ctx context.Context, service string, secrets map[string]interface{}, manifestPath, ageKey string, cfg *v2.Config, dryRun, force bool, record secretartifacts.OwnershipArtifact, overlayPath string) (syncOutcome, error) {
 	info, err := os.Lstat(manifestPath)
 	existed := err == nil
 	if err != nil && !os.IsNotExist(err) {
@@ -1650,7 +1650,14 @@ func (m *DefaultSecretsManager) syncServiceManifestOutcome(ctx context.Context, 
 		if record.Hash == "" {
 			return syncUnchanged, fmt.Errorf("existing secret artifact has no ownership hash")
 		}
-		if err := verifyOwnedPath(filepath.Dir(filepath.Dir(filepath.Dir(manifestPath))), manifestPath, record.Hash); err != nil {
+		// The overlay root comes from the caller, never from counting directories
+		// above manifestPath. Dedicated Secrets are not all the same depth: the
+		// Keycloak master-realm credential sits in a stage directory two levels
+		// below services/, so a fixed depth would compute a root that is a
+		// *subdirectory* of the manifest's own parent, make the relative path
+		// start with "..", and fail this guard as "path escapes overlay" on a
+		// file sync itself owns and wrote.
+		if err := verifyOwnedPath(overlayPath, manifestPath, record.Hash); err != nil {
 			return syncUnchanged, err
 		}
 	}

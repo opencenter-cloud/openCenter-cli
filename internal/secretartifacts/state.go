@@ -47,6 +47,14 @@ func HashBytes(data []byte) string {
 // Every shape is constrained to a filename the planner itself constructs, so a
 // corrupt or hostile ownership state still cannot name an arbitrary file for
 // sync to write, hash-check, or delete.
+//
+// The dedicated shape is the only one allowed to nest deeper than
+// <service>/<file>: a renderer writes some Secrets into a stage directory
+// inside the service (services/keycloak/20-keycloak/). Its safety does not
+// depend on depth, because DedicatedSecretFilename matches the whole path
+// against an exact set rather than a directory plus a filename. The generic and
+// cert-manager shapes keep the strict three-part form: widening them would let
+// <anything>/<anything>/secret.yaml claim a path no renderer produces.
 func SafeArtifactPath(relative string) bool {
 	if relative == "" || filepath.IsAbs(filepath.FromSlash(relative)) {
 		return false
@@ -56,7 +64,7 @@ func SafeArtifactPath(relative string) bool {
 		return false
 	}
 	parts := strings.Split(clean, "/")
-	if len(parts) != 3 || parts[1] == "" || parts[1] == "." || parts[1] == ".." {
+	if len(parts) < 3 || parts[1] == "" || parts[1] == "." || parts[1] == ".." {
 		return false
 	}
 	switch parts[0] {
@@ -64,11 +72,13 @@ func SafeArtifactPath(relative string) bool {
 	default:
 		return false
 	}
-	if parts[2] == secretFilename {
-		return true
-	}
-	if parts[0] == "services" && parts[1] == "cert-manager" && IsCertManagerCredentialFilename(parts[2]) {
-		return true
+	if len(parts) == 3 {
+		if parts[2] == secretFilename {
+			return true
+		}
+		if parts[0] == "services" && parts[1] == "cert-manager" && IsCertManagerCredentialFilename(parts[2]) {
+			return true
+		}
 	}
 	_, _, dedicated := DedicatedSecretFilename(clean)
 	return dedicated

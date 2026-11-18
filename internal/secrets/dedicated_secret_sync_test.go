@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/opencenter-cloud/opencenter-cli/internal/secretartifacts"
@@ -17,7 +18,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// syncFixtureOverlay lays down a cluster whose config drives all three dedicated
+// syncFixtureOverlay lays down a cluster whose config drives all four dedicated
 // renderer Secrets, and returns the overlay root.
 //
 // The dedicated files are deliberately ABSENT. That is the state `secrets sync`
@@ -74,12 +75,16 @@ secrets:
   keycloak:
     client_secret: real-opencenter-secret
     grafana_client_secret: real-grafana-secret
+    admin_user: oc-admin
+    admin_password: real-master-password
 `)
 
 	overlay := filepath.Join(repoDir, "applications", "overlays", cluster)
 	// The directories exist so sync writes into them; the manifests themselves do
-	// not, which is what puts sync on its create path.
-	for _, directory := range []string{"kube-prometheus-stack", "oidc-security-policies"} {
+	// not, which is what puts sync on its create path. keycloak/20-keycloak is
+	// nested: the Keycloak admin Secret lives in the stage directory whose Flux
+	// Kustomization decrypts with sops-age.
+	for _, directory := range []string{"kube-prometheus-stack", "oidc-security-policies", "keycloak/20-keycloak"} {
 		require.NoError(t, os.MkdirAll(filepath.Join(overlay, "services", directory), 0o755))
 	}
 	return overlay
@@ -136,6 +141,10 @@ func TestSyncPreservesDedicatedSecretNames(t *testing.T) {
 		"services/kube-prometheus-stack/" + secretartifacts.GrafanaAdminPasswordSecretFilename: "grafana-admin-password",
 		"services/kube-prometheus-stack/" + secretartifacts.GrafanaOAuthSecretFilename:         "grafana-oauth-secret",
 		"services/oidc-security-policies/" + secretartifacts.GatewayOIDCSecretFilename:         "gateway-oidc-secret",
+		// The only dedicated Secret nested below the service directory. Sync must
+		// still name it after its file, because the Keycloak CR resolves it by
+		// that exact name in spec.bootstrapAdmin.user.secret.
+		"services/keycloak/20-keycloak/" + secretartifacts.KeycloakAdminSecretFilename: "keycloak-admin-credentials",
 	}
 	names := make(map[string]string, len(want))
 	for relative, expected := range want {
@@ -145,7 +154,8 @@ func TestSyncPreservesDedicatedSecretNames(t *testing.T) {
 
 		var manifest struct {
 			Metadata struct {
-				Name string `yaml:"name"`
+				Name      string `yaml:"name"`
+				Namespace string `yaml:"namespace"`
 			} `yaml:"metadata"`
 		}
 		require.NoErrorf(t, yaml.Unmarshal(data, &manifest), "%s is not parseable", relative)
@@ -153,6 +163,36 @@ func TestSyncPreservesDedicatedSecretNames(t *testing.T) {
 			"sync renamed %s; its consumer resolves %s by that exact name", relative, expected)
 		names[relative] = manifest.Metadata.Name
 	}
+
+	// The Keycloak CR resolves "<secret>/<key>" inside the keycloak namespace, and
+	// this fixture syncs on the create path (no manifest on disk whose metadata
+	// can be preserved). The stage Kustomization's targetNamespace supplies it in
+	// the real overlay, so sync must at least not stamp a different one.
+	keycloakRelative := "services/keycloak/20-keycloak/" + secretartifacts.KeycloakAdminSecretFilename
+	keycloakData, readErr := os.ReadFile(filepath.Join(overlay, filepath.FromSlash(keycloakRelative)))
+	require.NoError(t, readErr)
+	var keycloakManifest struct {
+		Metadata struct {
+			Namespace string `yaml:"namespace"`
+		} `yaml:"metadata"`
+		StringData map[string]string `yaml:"stringData"`
+	}
+	require.NoError(t, yaml.Unmarshal(keycloakData, &keycloakManifest))
+	require.Contains(t, []string{"", "keycloak"}, keycloakManifest.Metadata.Namespace,
+		"sync stamped namespace %q onto the master-realm credential Secret", keycloakManifest.Metadata.Namespace)
+	// Both keys survive, and both are encrypted: the point of placing this Secret
+	// in the sops-decrypted stage directory is that the master credential never
+	// reaches Git in the clear.
+	require.Len(t, keycloakManifest.StringData, 2, "the CR references username and password by name")
+	for key, value := range keycloakManifest.StringData {
+		require.Truef(t, strings.HasPrefix(value, "ENC["),
+			"sync left %s of the master-realm credential in plaintext: %s", key, value)
+	}
+	// ScanGitOpsSecrets rejects any `kind: Secret` with no SOPS document block, so
+	// encrypting the values while dropping the metadata would still fail
+	// `cluster validate` on a file sync reports as handled.
+	require.Contains(t, string(keycloakData), "\nsops:",
+		"sync left no SOPS metadata on %s, which the security scanner rejects", keycloakRelative)
 
 	// The two Grafana Secrets share one Kustomization directory, so equality here
 	// is a build-time constraint rather than a style preference.

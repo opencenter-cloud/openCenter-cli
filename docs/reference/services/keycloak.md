@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-11-02
+last_updated: 2026-11-17
 id: service-keycloak
 title: "Keycloak"
 sidebar_label: Keycloak
@@ -58,7 +58,113 @@ The service plugin validates HTTP(S) `frontend_url`, optimized startup with at l
 
 The config dependency graph records `olm` and `postgres-operator` for Keycloak. The plugin registry separately registers `cert-manager` as a plugin dependency. These are distinct repository registries; this page does not merge their enforcement paths.
 
-`KeycloakSecrets` declares `client_secret` and `admin_password`, but `secrets_validator.go` explicitly has no Keycloak mapping. Treat those declarations as a secrets model fact, not as a documented required-secret rule.
+## Credentials: which Secret feeds what
+
+`KeycloakSecrets` declares four fields, and each reaches the cluster through a
+Secret the renderers emit under its own filename rather than the generic
+per-service `secret.yaml`. `secrets_validator.go` carries no Keycloak mapping
+because none of these arrive on that route; the planner
+(`internal/secretartifacts/planner.go`, `dedicatedSecretArtifacts`) claims each
+path so `secrets sync` encrypts it.
+
+| Field | Secret | Consumer |
+|-------|--------|----------|
+| `admin_user`, `admin_password` | `services/keycloak/20-keycloak/keycloak-admin-credentials.yaml` | Keycloak CR `spec.bootstrapAdmin.user.secret` (master realm) |
+| `client_secret` | `services/oidc-security-policies/gateway-oidc-secret.yaml` | Envoy Gateway OIDC `SecurityPolicy` |
+| `grafana_client_secret` | `services/kube-prometheus-stack/grafana-oauth-secret.yaml` | Grafana's OIDC client, via `$__file` |
+
+The admin Secret lands in `services/keycloak/20-keycloak` because that stage's
+Flux Kustomization (`services/fluxcd/keycloak.yaml`, `keycloak-cr`) is the one
+Keycloak path configured with `decryption: provider: sops`, so the credential
+can be committed encrypted. `admin_user` defaults to `oc-admin`.
+
+`spec.bootstrapAdmin.user.secret` takes a bare Secret **name** -- not a
+`secret/key` pair, and not the `usernameSecret`/`passwordSecret` object form the
+`db` block on the same CR uses. The Secret must carry the keys `username` and
+`password`, which the operator resolves itself; renaming them breaks the
+bootstrap silently. The field is available on `k8s.keycloak.org/v2alpha1` from
+Keycloak 26.0.
+
+Three limits worth knowing before you reach for these:
+
+* **It is create-once.** Upstream describes the field as "will be used only for
+  initial cluster creation": the operator creates the master-realm user when it
+  is absent and never reads the Secret again, so changing `admin_password` and
+  re-syncing leaves the live credential unchanged. Delete the user (or its
+  credential) in the master realm to force re-creation.
+* **Naming your own Secret suppresses the operator's.** With no
+  `bootstrapAdmin.user.secret`, the operator creates a `temp-admin` user with a
+  random password and writes it to Secret `keycloak-initial-admin` in the
+  `keycloak` namespace. Pointing the field at our Secret disables that dependent
+  resource, which is the point: the credential is declared and SOPS-encrypted in
+  Git instead of existing only inside the cluster.
+* The Secret is withheld while `admin_password` is empty or still the init
+  placeholder `CHANGEME`, and the CR field is withheld with it, so a stub
+  credential never reaches Git. In that state Keycloak falls back to the
+  `temp-admin` / `keycloak-initial-admin` behaviour above -- the console still
+  gets an administrator, just one whose password lives only in the cluster.
+
+### Retrieving the master-realm password
+
+```bash
+# Declared credential (new clusters with secrets.keycloak.admin_password set)
+kubectl -n keycloak get secret keycloak-admin-credentials \
+  -o go-template='username: {{ .data.username | base64decode }}
+password: {{ .data.password | base64decode }}
+'
+
+# Operator-generated fallback (older clusters, or admin_password left CHANGEME)
+kubectl -n keycloak get secret keycloak-initial-admin \
+  -o go-template='username: {{ .data.username | base64decode }}
+password: {{ .data.password | base64decode }}
+'
+```
+
+Sign in at `https://auth.<cluster-fqdn>/admin/master/console` against the
+`master` realm.
+
+`go-template` with `base64decode` per field is deliberate. The common
+`-o jsonpath='{.data.\{username,password\}}' | base64 -d` form concatenates the
+two base64 values before decoding, so it either fails outright or returns the
+username and password run together with no separator.
+
+Because the field is create-once, `keycloak-admin-credentials` reflects what was
+seeded only on a cluster that was first deployed with it. On a cluster that
+already existed, the live password is whatever was seeded at first boot and this
+Secret may not match it -- treat the console as the source of truth there.
+
+### The three Keycloak identities, and who administers what
+
+Three separate accounts exist and only one of them administers the console. They
+are easy to confuse because two of them are named like administrators:
+
+| Identity | Created by | Can administer |
+|----------|-----------|----------------|
+| `oc-admin` (master realm) | the operator, from `spec.bootstrapAdmin.user.secret` | the Admin Console, all realms |
+| `oc.admin` (`opencenter` realm) | this realm import | Kubernetes RBAC via its `/cluster-admins` group -- **not** the Admin Console |
+| `service-account-opencenter` | this realm import | nothing interactive; the OIDC service account behind the `opencenter` client |
+
+`oc.admin` is deliberately a *login* for the platform, not a console
+administrator. The import gives it the `/cluster-admins` group and no realm
+roles, so it cannot open `/admin/master/console` or the `opencenter` realm's
+console. The realm does define a composites-complete `admin` realm role
+(`opencenter-realm.yaml.tpl:69-99`: `manage-users`, `manage-realm`,
+`query-realms`, `impersonation`), but no user or group is assigned to it -- it is
+available for an operator to grant, not wired to anyone by default. Realm-level
+console administration is expected to go through the master-realm account.
+
+What `/cluster-admins` grants inside the cluster is decided by RBAC Manager,
+whose templates live in the base repository under
+`applications/base/services/keycloak/30-oidc-rbac` and are therefore not
+verifiable from this codebase. Treat the group as the intended hook for
+Kubernetes authorization and confirm the mapping in that repository before
+relying on it.
+
+The `opencenter` realm's users and groups are realm identities and not the
+master-realm operator account. Keycloak's own database credentials come from the
+postgres-operator-managed Secret
+`keycloak.postgres-cluster.credentials.postgresql.acid.zalan.do`, never from
+this config block.
 
 ## Descriptor rendering
 

@@ -64,6 +64,10 @@ func TestDedicatedArtifactPathsMatchRenderers(t *testing.T) {
 		{"services/kube-prometheus-stack/grafana-admin-password.yaml", "kube-prometheus-stack", GrafanaAdminPasswordSecretFilename},
 		{"services/kube-prometheus-stack/grafana-oauth-secret.yaml", "kube-prometheus-stack", GrafanaOAuthSecretFilename},
 		{"services/oidc-security-policies/gateway-oidc-secret.yaml", "oidc-security-policies", GatewayOIDCSecretFilename},
+		// The Keycloak admin Secret is the one dedicated Secret the renderer writes
+		// into a stage directory instead of straight into the service directory,
+		// because that stage's Flux Kustomization is the one with sops decryption.
+		{"services/keycloak/20-keycloak/keycloak-admin-credentials.yaml", "keycloak/20-keycloak", KeycloakAdminSecretFilename},
 	} {
 		dir, filename, ok := DedicatedSecretFilename(tc.path)
 		require.True(t, ok, tc.path)
@@ -84,6 +88,11 @@ func TestDedicatedSecretFilenameRejectsOtherPaths(t *testing.T) {
 		// service's directory is not the rendered manifest.
 		"services/keycloak/gateway-oidc-secret.yaml",
 		"services/gateway/grafana-admin-password.yaml",
+		// Depth does not loosen the match: only the exact stage directory the
+		// renderer writes into is claimed.
+		"services/keycloak/10-operator/keycloak-admin-credentials.yaml",
+		"services/keycloak/keycloak-admin-credentials.yaml",
+		"services/keycloak/20-keycloak/extra/keycloak-admin-credentials.yaml",
 	} {
 		_, _, ok := DedicatedSecretFilename(path)
 		require.False(t, ok, path)
@@ -125,6 +134,17 @@ func TestPlanOmitsDedicatedSecretsWithoutRealCredentials(t *testing.T) {
 		require.NotContains(t, byPath, "services/oidc-security-policies/"+GatewayOIDCSecretFilename)
 	})
 
+	t.Run("keycloak admin password placeholder", func(t *testing.T) {
+		cfg := dedicatedConfig()
+		cfg.Secrets.Keycloak.AdminPassword = v2.PlaceholderSecret
+		byPath := artifactPaths(mustPlan(t, cfg))
+		require.NotContains(t, byPath, keycloakAdminSecretPath(),
+			"a CHANGEME master password must not be materialized into Git")
+
+		cfg.Secrets.Keycloak.AdminPassword = ""
+		require.NotContains(t, artifactPaths(mustPlan(t, cfg)), keycloakAdminSecretPath())
+	})
+
 	t.Run("hosting service disabled", func(t *testing.T) {
 		cfg := dedicatedConfig()
 		cfg.OpenCenter.Services["kube-prometheus-stack"] = &services.BaseConfig{Enabled: false}
@@ -139,6 +159,54 @@ func TestPlanOmitsDedicatedSecretsWithoutRealCredentials(t *testing.T) {
 		require.NotContains(t, byPath, "services/oidc-security-policies/"+GatewayOIDCSecretFilename)
 		require.Contains(t, byPath, "services/kube-prometheus-stack/"+GrafanaOAuthSecretFilename)
 	})
+
+	t.Run("keycloak admin secret follows the keycloak gate", func(t *testing.T) {
+		cfg := dedicatedConfig()
+		cfg.Secrets.Keycloak.AdminPassword = "master-pass"
+		cfg.OpenCenter.Services["keycloak"] = &services.BaseConfig{Enabled: false}
+		byPath := artifactPaths(mustPlan(t, cfg))
+		require.NotContains(t, byPath, keycloakAdminSecretPath(),
+			"a disabled keycloak renders no admin Secret, so sync must not claim one")
+	})
+}
+
+func keycloakAdminSecretPath() string {
+	return "services/keycloak/20-keycloak/" + KeycloakAdminSecretFilename
+}
+
+// The Keycloak CR names this Secret in spec.bootstrapAdmin.user.secret. If the
+// planner stops claiming the path, the credential is committed in plaintext and
+// `secrets sync` reports the file as unchanged, so the operator cannot pass
+// `cluster validate`.
+func TestPlanIncludesKeycloakAdminSecret(t *testing.T) {
+	cfg := dedicatedConfig()
+	cfg.Secrets.Keycloak.AdminPassword = "master-pass"
+	byPath := artifactPaths(mustPlan(t, cfg))
+
+	admin, ok := byPath[keycloakAdminSecretPath()]
+	require.True(t, ok, "keycloak master-realm credential must be sync-owned")
+	require.Equal(t, "keycloak/20-keycloak", admin.TargetService,
+		"a dedicated Secret's target is the layer that renders it")
+	require.Equal(t, map[string]interface{}{"username": "oc-admin", "password": "master-pass"}, admin.Payload,
+		"the CR references both keys by name")
+
+	// The CR patch resolves the Secret by name, so the filename is the contract
+	// and sync must name the Secret after the file rather than the logical owner.
+	_, filename, ok := DedicatedSecretFilename(admin.Path)
+	require.True(t, ok)
+	require.Equal(t, "keycloak-admin-credentials.yaml", filename)
+}
+
+// An older or hand-edited config may carry only the password. The Secret needs
+// both keys, because the operator resolves the fixed key names `username` and
+// `password` inside the one Secret the CR names.
+func TestDedicatedKeycloakAdminSecretDefaultsUser(t *testing.T) {
+	cfg := dedicatedConfig()
+	cfg.Secrets.Keycloak.AdminPassword = "master-pass"
+	cfg.Secrets.Keycloak.AdminUser = ""
+	byPath := artifactPaths(mustPlan(t, cfg))
+	admin := byPath[keycloakAdminSecretPath()]
+	require.Equal(t, "oc-admin", admin.Payload["username"])
 }
 
 // A dedicated Secret is not a service target: services/oidc-security-policies is

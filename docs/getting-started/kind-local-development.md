@@ -6,7 +6,7 @@ description: Configure, render, and deploy a local Kind cluster reconciled by Fl
 doc_type: tutorial
 audience: openCenter developers
 tags: [kind, local-development]
-last_updated: 2026-11-02
+last_updated: 2026-11-17
 ---
 # Local development with Kind
 
@@ -122,6 +122,17 @@ opencenter cluster set local/dev \
 
 opencenter cluster validate local/dev     # expect: passed, 0 failed
 ```
+
+`secrets.keycloak.admin_password` is the Keycloak **master-realm** administrator
+(`oc-admin` by default, overridable with `secrets.keycloak.admin_user`). It is
+rendered into a SOPS-encrypted Secret and read by the Keycloak operator through
+`spec.bootstrapAdmin.user.secret`, so it is what logs into
+`https://auth.<cluster-fqdn>/admin/master/console`. While it is still `CHANGEME`
+the Secret is withheld and the operator falls back to its own `temp-admin` user
+with a random password in the `keycloak-initial-admin` Secret. The operator
+creates the user once, so changing this value later does not rotate the live
+credential — delete the master-realm user to force re-creation. See
+[Keycloak → Credentials](../reference/services/keycloak.md#credentials-which-secret-feeds-what).
 
 Other common failures:
 

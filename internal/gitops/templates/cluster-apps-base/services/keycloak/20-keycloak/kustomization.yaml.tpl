@@ -8,6 +8,10 @@ resources:
   - theme/configmap-img.yaml
   {{- end }}
   - keycloak-cr-patch.yaml
+  {{- if keycloakAdminBootstrapConfigured }}
+  # SOPS-encrypted; decrypted by the keycloak-cr Flux Kustomization (sops-age).
+  - {{ dedicatedSecretFilename "keycloak-admin" }}
+  {{- end }}
   {{- if .OpenCenter.Services.keycloak.InternalTLSEnabled }}
   - keycloak-certificate.yaml
   {{- end }}

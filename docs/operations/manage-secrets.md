@@ -6,7 +6,7 @@ description: Generate keys and manage encrypted secret files with openCenter.
 doc_type: how-to
 audience: openCenter operators
 tags: [secrets, security]
-last_updated: 2026-10-27
+last_updated: 2026-11-17
 ---
 # Manage secrets
 
@@ -83,6 +83,31 @@ credential is rendered by `cluster generate` as the dedicated
 of the generic `secret.yaml` (both share the `observability/grafana-admin-password`
 identity, and Kustomize rejects the duplicate). The preflight accepts the
 dedicated manifest in place of `secret.yaml` for that service.
+
+More generally, a few credentials are rendered under their own filename instead
+of the generic `services/<service>/secret.yaml`, because a Helm chart, an Envoy
+`SecurityPolicy`, or an operator CR references that exact Kubernetes Secret
+name. The planner names them (`internal/secretartifacts/planner.go`,
+`DedicatedSecretFilename`) and `secrets sync` owns those paths exactly as it
+owns the generic ones, so the preflight checks each under its own filename:
+
+| Manifest | Holds |
+|---|---|
+| `services/kube-prometheus-stack/grafana-admin-password.yaml` | Grafana admin user and password |
+| `services/kube-prometheus-stack/grafana-oauth-secret.yaml` | Grafana's `grafana-oauth` OIDC client secret |
+| `services/oidc-security-policies/gateway-oidc-secret.yaml` | Envoy Gateway OIDC client secret |
+| `services/keycloak/20-keycloak/keycloak-admin-credentials.yaml` | Keycloak master-realm admin (see [Keycloak](../reference/services/keycloak.md#credentials-which-secret-feeds-what)) |
+
+The gates are not all identical, which matters when you set placeholders by hand.
+The two OIDC Secrets and the Keycloak admin Secret are rendered only when their
+credential is a real value rather than the `CHANGEME` placeholder, so a service
+left on placeholders produces no manifest and nothing stub-shaped reaches Git.
+The Grafana admin Secret gates on merely *non-empty* (`admin_password != ""`),
+because an empty one would let Flux overwrite the credential applied during
+bootstrap; `cluster init` generates that password randomly, so in practice it is
+always a real value. If you hand-set `secrets.grafana.admin_password` to
+`CHANGEME`, expect it to be rendered and caught by the placeholder check in
+`cluster validate` rather than suppressed here.
 
 
 ## Rotate and back up keys

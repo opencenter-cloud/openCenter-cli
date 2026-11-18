@@ -30,6 +30,16 @@ const (
 	GrafanaAdminPasswordSecretFilename = "grafana-admin-password.yaml"
 	GrafanaOAuthSecretFilename         = "grafana-oauth-secret.yaml"
 	GatewayOIDCSecretFilename          = "gateway-oidc-secret.yaml"
+	// KeycloakAdminSecretFilename backs the Keycloak CR's
+	// spec.bootstrapAdmin.user.secret.
+	// It lives in services/keycloak/20-keycloak, the one Keycloak path whose Flux
+	// Kustomization decrypts with sops-age, so it can be committed encrypted.
+	KeycloakAdminSecretFilename = "keycloak-admin-credentials.yaml"
+
+	// defaultKeycloakAdminUser is the master-realm login when
+	// secrets.keycloak.admin_user is unset. It matches the config default and the
+	// template's `default`, so the three cannot drift apart silently.
+	defaultKeycloakAdminUser = "oc-admin"
 )
 
 type Owner struct {
@@ -634,24 +644,34 @@ func isPlaceholderSecret(value string) bool {
 // here but not rendered produces an orphan that sync prunes, and a rendered
 // name missing from here stays committed as plaintext because sync never claims
 // the path. The renderers consult this function instead of keeping their own copy.
+//
+// The whole overlay location is part of the match, not just the filename: a
+// file named gateway-oidc-secret.yaml somewhere else is not the rendered
+// manifest, and claiming it would let sync own a path no consumer reads. The
+// layer is as deep as the renderer writes it, so keycloak's Secret sits under
+// services/keycloak/20-keycloak (a stage directory) while the Grafana Secrets
+// sit directly under their service directory.
 func DedicatedSecretFilename(relative string) (dir string, filename string, ok bool) {
 	parts := strings.Split(filepath.ToSlash(filepath.Clean(filepath.ToSlash(relative))), "/")
-	if len(parts) != 3 || parts[0] != "services" {
+	if len(parts) < 3 || parts[0] != "services" {
 		return "", "", false
 	}
-	// The directory is part of the match, not just the filename: a file named
-	// gateway-oidc-secret.yaml somewhere else is not the rendered manifest, and
-	// claiming it would let sync own a path no consumer reads.
-	switch parts[1] + "/" + parts[2] {
+	dir, filename = strings.Join(parts[1:len(parts)-1], "/"), parts[len(parts)-1]
+	switch strings.Join(parts[1:], "/") {
 	case "kube-prometheus-stack/" + GrafanaAdminPasswordSecretFilename,
 		"kube-prometheus-stack/" + GrafanaOAuthSecretFilename:
-		return "kube-prometheus-stack", parts[2], true
+		return dir, filename, true
 	case "oidc-security-policies/" + GatewayOIDCSecretFilename:
 		// The Envoy SecurityPolicies and their Secret live in their own
 		// services/oidc-security-policies layer (service-keycloak descriptor),
 		// which is not a service, so the directory is fixed rather than derived
 		// from the owning service's namespace.
-		return "oidc-security-policies", parts[2], true
+		return dir, filename, true
+	case "keycloak/20-keycloak/" + KeycloakAdminSecretFilename:
+		// The Keycloak CR names this Secret in spec.bootstrapAdmin.user.secret, and the
+		// keycloak-cr Flux Kustomization that applies this path is the one with
+		// sops-age decryption.
+		return dir, filename, true
 	}
 	return "", "", false
 }
@@ -754,6 +774,24 @@ func dedicatedSecretArtifacts(cfg *v2.Config) ([]Artifact, error) {
 				payload:       map[string]interface{}{"client-secret": cfg.Secrets.Keycloak.ClientSecret},
 			})
 		}
+	}
+
+	if password := strings.TrimSpace(cfg.Secrets.Keycloak.AdminPassword); !isPlaceholderSecret(password) &&
+		declaresService(cfg, "keycloak") && isTargetServiceEnabled(cfg, "keycloak") {
+		// Same gate as the keycloakAdminBootstrapConfigured template helper: a
+		// placeholder or empty admin_password renders no Secret, and planning one
+		// anyway would leave sync owning a file that was never rendered.
+		user := strings.TrimSpace(cfg.Secrets.Keycloak.AdminUser)
+		if user == "" {
+			user = defaultKeycloakAdminUser
+		}
+		planned = append(planned, dedicated{
+			dir:           "keycloak/20-keycloak",
+			filename:      KeycloakAdminSecretFilename,
+			owner:         "keycloak-admin",
+			targetService: "keycloak",
+			payload:       map[string]interface{}{"username": user, "password": password},
+		})
 	}
 
 	artifacts := make([]Artifact, 0, len(planned))

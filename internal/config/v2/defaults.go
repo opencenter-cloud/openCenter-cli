@@ -376,7 +376,11 @@ func NewV2DefaultWithRegion(name, provider, region string) (*Config, error) {
 			Keycloak: KeycloakSecrets{
 				ClientSecret:        PlaceholderSecret,
 				GrafanaClientSecret: PlaceholderSecret,
-				AdminPassword:       PlaceholderSecret,
+				// Deliberately not "admin": the realm imports a role named
+				// `admin` and Grafana's admin defaults to `admin`. A distinct
+				// name keeps the master-realm operator account identifiable.
+				AdminUser:     "oc-admin",
+				AdminPassword: PlaceholderSecret,
 			},
 			Headlamp: HeadlampSecrets{
 				OIDCClientSecret: PlaceholderSecret,

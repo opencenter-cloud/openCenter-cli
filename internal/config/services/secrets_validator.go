@@ -164,11 +164,15 @@ var serviceSecretMappings = []ServiceSecretMapping{
 			},
 		},
 	},
-	// Keycloak intentionally has no required secret: the admin bootstrap user is
-	// provisioned via the realm-import manifest and DB credentials come from the
-	// postgres-operator managed secret. The former KeycloakSecrets (admin_password/
-	// client_secret) were never consumed by any rendered manifest, so requiring or
-	// materializing them only produced an orphaned secret.yaml.
+	// Keycloak's admin_password IS consumed: it backs the Keycloak CR's
+	// spec.bootstrapAdmin.user.secret through the dedicated
+	// services/keycloak/20-keycloak/keycloak-admin-credentials.yaml Secret (see
+	// secretartifacts.KeycloakAdminSecretFilename), so it is planned as a
+	// dedicated Secret artifact rather than through the generic per-service
+	// secret.yaml route taken by every mapping below. client_secret and
+	// grafana_client_secret likewise arrive as the dedicated gateway-oidc and
+	// grafana-oauth Secrets. The Keycloak database credentials come from the
+	// postgres-operator managed Secret, never from this config block.
 }
 
 // SecretsValidator validates that required secrets are configured for enabled services

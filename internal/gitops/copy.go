@@ -329,9 +329,21 @@ func renderTemplateAtomic(path, dst string, cfg v2.Config, workspace *GitOpsWork
 			return secretartifacts.GrafanaAdminPasswordSecretFilename, nil
 		case "grafana-oauth":
 			return secretartifacts.GrafanaOAuthSecretFilename, nil
+		case "keycloak-admin":
+			return secretartifacts.KeycloakAdminSecretFilename, nil
 		default:
 			return "", fmt.Errorf("unknown dedicated secret kind %q", kind)
 		}
+	}
+
+	// keycloakAdminBootstrapConfigured gates the master-realm administrator:
+	// the Secret and the CR's spec.bootstrapAdmin.user.secret appear only once
+	// admin_password holds a real credential. Rendering the stub would commit
+	// CHANGEME to Git (rejected by ScanGitOpsSecrets) and hand the operator an
+	// account nobody can log into. The planner mirrors this gate in
+	// dedicatedSecretArtifacts so `secrets sync` owns exactly the rendered file.
+	funcMap["keycloakAdminBootstrapConfigured"] = func() bool {
+		return isConfiguredSecret(cfg.Secrets.Keycloak.AdminPassword)
 	}
 
 	// autoServices returns service names that use auto-descriptors (no explicit

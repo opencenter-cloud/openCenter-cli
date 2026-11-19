@@ -21,6 +21,7 @@ import (
 	"github.com/opencenter-cloud/opencenter-cli/internal/util/crypto"
 	"github.com/opencenter-cloud/opencenter-cli/internal/util/errors"
 	"github.com/opencenter-cloud/opencenter-cli/internal/util/fs"
+	"github.com/opencenter-cloud/opencenter-cli/internal/util/passwordpolicy"
 	"gopkg.in/yaml.v3"
 )
 
@@ -356,6 +357,32 @@ func (s *InitService) generateKeycloakSecrets(cfg *v2.Config, configMap map[stri
 		}
 		cfg.Secrets.Keycloak.GrafanaClientSecret = grafanaSecret
 		setNestedConfigValue(configMap, grafanaSecret, "secrets", "keycloak", "grafana_client_secret")
+	}
+
+	// Generate oc.admin's realm password if missing. This one goes through
+	// passwordpolicy.KeycloakRealmPasswordPolicy rather than GenerateRandomPassword,
+	// because oc.admin is a Keycloak *user* and the realm's password_policy rejects a
+	// value missing an uppercase, lowercase, digit or special character -- roughly 6% of
+	// plain random draws fail it. Generating a password the realm will refuse would
+	// fail the import on a fraction of clusters, nondeterministically.
+	//
+	// Init always fills this, including over the CHANGEME default, because a fresh
+	// cluster with no way to log in is a worse default than a generated credential
+	// (unlike admin_password, which is left as the placeholder on purpose -- that one
+	// gates the master-realm superuser). To get a cluster with no realm login, clear
+	// it after init:
+	//
+	//	opencenter cluster set ORG/CLUSTER secrets.keycloak.realm_admin_password=CHANGEME
+	//
+	// The renderers then withhold both the Secret and oc.admin's credentials block,
+	// so the user exists for /cluster-admins RBAC but cannot authenticate.
+	if isMissingSecret(cfg.Secrets.Keycloak.RealmAdminPassword) {
+		realmAdminPassword, err := passwordpolicy.KeycloakRealmPasswordPolicy.GenerateCompliant(32)
+		if err != nil {
+			return fmt.Errorf("generating Keycloak realm admin password: %w", err)
+		}
+		cfg.Secrets.Keycloak.RealmAdminPassword = realmAdminPassword
+		setNestedConfigValue(configMap, realmAdminPassword, "secrets", "keycloak", "realm_admin_password")
 	}
 
 	// Propagate client secret to Headlamp if Headlamp secret is missing

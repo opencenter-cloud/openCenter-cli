@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/opencenter-cloud/opencenter-cli/internal/config/services"
+	"github.com/opencenter-cloud/opencenter-cli/internal/util/passwordpolicy"
 )
 
 // ValidationSeverity identifies whether a readiness issue blocks deployment.
@@ -676,6 +677,7 @@ func (r *readinessBuilder) validateServiceSecrets(cfg *Config) {
 			r.requireSecret("secrets.keycloak.client_secret", cfg.Secrets.Keycloak.ClientSecret, "Keycloak client secret is required when keycloak is enabled.")
 		}
 		r.requireSecret("secrets.keycloak.admin_password", cfg.Secrets.Keycloak.AdminPassword, "Keycloak admin password is required when keycloak is enabled.")
+		r.validateKeycloakRealmAdminPassword(cfg)
 	}
 	if serviceEnabled(cfg, "headlamp") && headlampUsesOIDC(cfg) && !oidcClientSecretsProvidedInternally(cfg) {
 		r.requireSecret("secrets.headlamp.oidc_client_secret", cfg.Secrets.Headlamp.OIDCClientSecret, "Headlamp OIDC client secret is required when Headlamp OIDC is enabled.")
@@ -705,6 +707,35 @@ func (r *readinessBuilder) validateServiceSecrets(cfg *Config) {
 		r.requireSecret("secrets.vsphere_csi.vcenter_host", cfg.Secrets.VSphereCsi.VCenterHost, "vSphere CSI vCenter host is required when vSphere CSI is enabled.")
 		r.requireSecret("secrets.vsphere_csi.username", cfg.Secrets.VSphereCsi.Username, "vSphere CSI username is required when vSphere CSI is enabled.")
 		r.requireSecret("secrets.vsphere_csi.password", cfg.Secrets.VSphereCsi.Password, "vSphere CSI password is required when vSphere CSI is enabled.")
+	}
+}
+
+// validateKeycloakRealmAdminPassword checks the SHAPE of a supplied realm admin
+// password, not its presence. Presence is deliberately not required here: empty
+// or PlaceholderSecret are valid states, because the renderers then withhold both
+// the keycloak-realm-admin Secret and oc.admin's credentials block from the realm
+// import (the shared keycloakRealmAdminConfigured gate), so the user still exists
+// for /cluster-admins RBAC but cannot authenticate. An operator who wants no realm
+// login must keep validating clean.
+//
+// What is checked is that a value which WILL be substituted into the realm import
+// satisfies the realm's own password policy -- a credential violating it makes the
+// import fail -- and contains neither a double quote nor a backslash, which the
+// import substitutes into the realm JSON as raw text with no escaping. Whether
+// Keycloak actually enforces the policy for a user created during an
+// --override=false import is not verified; the check is defensive either way.
+func (r *readinessBuilder) validateKeycloakRealmAdminPassword(cfg *Config) {
+	value := strings.TrimSpace(cfg.Secrets.Keycloak.RealmAdminPassword)
+	if isMissingSecret(value) {
+		return
+	}
+	if err := passwordpolicy.KeycloakRealmPasswordPolicy.Validate(value); err != nil {
+		r.addError(
+			CategoryServices,
+			"secrets.keycloak.realm_admin_password",
+			"Keycloak realm admin password "+err.Error()+".",
+			"Set a password satisfying "+passwordpolicy.KeycloakRealmPasswordPolicyString+", or leave secrets.keycloak.realm_admin_password empty (or "+PlaceholderSecret+") to omit oc.admin's credential from the realm import.",
+		)
 	}
 }
 

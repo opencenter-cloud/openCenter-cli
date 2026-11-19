@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/opencenter-cloud/opencenter-cli/internal/config/services"
+	"github.com/opencenter-cloud/opencenter-cli/internal/util/passwordpolicy"
 )
 
 func TestValidateReadinessOpenStackOfflineRules(t *testing.T) {
@@ -887,6 +888,77 @@ func TestValidateReadinessMagnumRejectsIncompletePasswordAuth(t *testing.T) {
 
 	report := ValidateReadiness(cfg)
 	assertIssue(t, report, SeverityError, CategoryProvider, "opencenter.infrastructure.cloud.magnum.username")
+}
+
+// TestValidateReadinessKeycloakRealmAdminPasswordShape covers A4: the realm admin
+// password is validated by shape, never by presence. Empty and PlaceholderSecret are
+// valid on purpose (the renderers then withhold oc.admin's credential entirely, so
+// the user exists for /cluster-admins RBAC but cannot log in); a supplied value must
+// satisfy the realm's own password policy and survive the realm-import substitution.
+func TestValidateReadinessKeycloakRealmAdminPasswordShape(t *testing.T) {
+	tests := []struct {
+		name     string
+		password string
+		want     bool
+	}{
+		{name: "empty is valid", password: "", want: false},
+		{name: "whitespace is empty", password: "   ", want: false},
+		{name: "placeholder is valid", password: PlaceholderSecret, want: false},
+		{name: "compliant value is valid", password: "CorrectHorse3!", want: false},
+		{name: "missing digit fails", password: "CorrectHorseXy!", want: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := validReadinessConfig(t, "kind")
+			cfg.Secrets.Keycloak.RealmAdminPassword = tt.password
+
+			report := ValidateReadiness(cfg)
+
+			if !tt.want {
+				assertNoIssue(t, report, "secrets.keycloak.realm_admin_password")
+				return
+			}
+			issue := assertIssue(t, report, SeverityError, CategoryServices, "secrets.keycloak.realm_admin_password")
+			if !strings.Contains(strings.ToLower(issue.Message), "digit") {
+				t.Fatalf("expected message to mention the missing digit class, got: %q", issue.Message)
+			}
+			if !strings.Contains(issue.Suggestion, passwordpolicy.KeycloakRealmPasswordPolicyString) {
+				t.Fatalf("expected suggestion to name the realm policy, got: %q", issue.Suggestion)
+			}
+			if report.Valid {
+				t.Fatalf("expected readiness to be invalid, got valid report")
+			}
+		})
+	}
+}
+
+// TestValidateReadinessKeycloakRealmAdminPasswordQuote checks the quote rejection
+// separately: its message is about the realm-JSON substitution, not the character
+// classes, so it shares nothing with the missing-digit case above.
+func TestValidateReadinessKeycloakRealmAdminPasswordQuote(t *testing.T) {
+	cfg := validReadinessConfig(t, "kind")
+	cfg.Secrets.Keycloak.RealmAdminPassword = "CorrectH0rse!x\""
+
+	report := ValidateReadiness(cfg)
+
+	issue := assertIssue(t, report, SeverityError, CategoryServices, "secrets.keycloak.realm_admin_password")
+	if !strings.Contains(strings.ToLower(issue.Message), "quote") {
+		t.Fatalf("expected message to mention the double quote, got: %q", issue.Message)
+	}
+}
+
+// TestValidateReadinessKeycloakRealmAdminPasswordNotCheckedWhenKeycloakDisabled
+// pins that the shape check lives inside the keycloak-enabled gate: a disabled
+// keycloak must not fail readiness over a value nothing will ever render.
+func TestValidateReadinessKeycloakRealmAdminPasswordNotCheckedWhenKeycloakDisabled(t *testing.T) {
+	cfg := validReadinessConfig(t, "kind")
+	cfg.OpenCenter.Services["keycloak"].(*services.KeycloakConfig).Enabled = false
+	cfg.Secrets.Keycloak.RealmAdminPassword = "short"
+
+	report := ValidateReadiness(cfg)
+
+	assertNoIssue(t, report, "secrets.keycloak.realm_admin_password")
 }
 
 func TestValidateReadinessKeycloakStrictHostnameSchedulingCapacity(t *testing.T) {

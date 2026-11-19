@@ -14,6 +14,7 @@ import (
 	"github.com/opencenter-cloud/opencenter-cli/internal/core/paths"
 	"github.com/opencenter-cloud/opencenter-cli/internal/core/validation"
 	"github.com/opencenter-cloud/opencenter-cli/internal/core/validation/validators"
+	"github.com/opencenter-cloud/opencenter-cli/internal/util/passwordpolicy"
 )
 
 // setupValidationEngine creates a validation engine with required validators
@@ -1272,6 +1273,24 @@ func TestInitServiceGeneratesKeycloakSecrets(t *testing.T) {
 	if grafana == cfg.Secrets.Keycloak.ClientSecret {
 		t.Fatal("grafana-oauth client secret must not reuse the opencenter client secret")
 	}
+
+	// oc.admin is a Keycloak *user*, so its password is governed by the realm's
+	// password_policy and cannot come from GenerateRandomPassword: a plain random
+	// draw violates the policy on roughly 6% of tries, which would fail the realm
+	// import nondeterministically. Validate against the same policy the realm
+	// template declares (pinned to it by internal/gitops' parity test), so a
+	// regression to the non-compliant generator is caught here rather than at
+	// import time on one cluster in sixteen.
+	realmAdmin := cfg.Secrets.Keycloak.RealmAdminPassword
+	if realmAdmin == "" || realmAdmin == v2.PlaceholderSecret {
+		t.Fatalf("expected generated Keycloak realm admin password, got %q", realmAdmin)
+	}
+	if len(realmAdmin) < 32 {
+		t.Fatalf("expected Keycloak realm admin password length >= 32, got %d", len(realmAdmin))
+	}
+	if err := passwordpolicy.KeycloakRealmPasswordPolicy.Validate(realmAdmin); err != nil {
+		t.Errorf("generated realm admin password %q fails the realm policy: %v", realmAdmin, err)
+	}
 }
 
 // TestInitServiceKeepsConfiguredKeycloakSecrets guards the isMissingSecret
@@ -1282,7 +1301,15 @@ func TestInitServiceKeepsConfiguredKeycloakSecrets(t *testing.T) {
 	const (
 		wantClient  = "configured-opencenter-secret"
 		wantGrafana = "configured-grafana-secret"
+		// Policy-compliant so the case cannot be read as init accepting a value the
+		// realm would reject; what is pinned here is that the supplied value survives.
+		wantRealmAdmin = "KeptRealmAdmin1!"
 	)
+	// Keycloak must be enabled explicitly: generateKeycloakSecrets returns early
+	// unless the service is enabled or OIDC names Keycloak, and a config file's
+	// services section replaces the defaults rather than merging into them. Without
+	// this line the function never runs, every secret keeps its loaded value on its
+	// own, and the assertions below pass without having tested the guard.
 	configFile := filepath.Join(t.TempDir(), "config.yaml")
 	if err := os.WriteFile(configFile, []byte(fmt.Sprintf(`schema_version: "2.0"
 opencenter:
@@ -1291,11 +1318,15 @@ opencenter:
     organization: testorg
   infrastructure:
     provider: kind
+  services:
+    keycloak:
+      enabled: true
 secrets:
   keycloak:
     client_secret: %s
     grafana_client_secret: %s
-`, wantClient, wantGrafana)), 0o600); err != nil {
+    realm_admin_password: %s
+`, wantClient, wantGrafana, wantRealmAdmin)), 0o600); err != nil {
 		t.Fatalf("write config file: %v", err)
 	}
 
@@ -1316,6 +1347,13 @@ secrets:
 	}
 	if got := result.Config.Secrets.Keycloak.GrafanaClientSecret; got != wantGrafana {
 		t.Errorf("grafana-oauth client secret = %q, want the configured value", got)
+	}
+	// Same guard on the realm admin password, and it matters more here: init mints
+	// that one through GenerateCompliant whenever isMissingSecret is true, so a
+	// dropped guard would replace the operator's credential with a value the GitOps
+	// repository does not carry.
+	if got := result.Config.Secrets.Keycloak.RealmAdminPassword; got != wantRealmAdmin {
+		t.Errorf("Keycloak realm admin password = %q, want the configured value", got)
 	}
 }
 

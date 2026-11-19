@@ -14,6 +14,35 @@ metadata:
   namespace: keycloak
 spec:
   keycloakCRName: keycloak
+  # Credentials are never written into this manifest. Each entry below becomes an
+  # environment variable in the realm-import Job (valueFrom.secretKeyRef, so the
+  # Secret must live in this namespace), and Keycloak substitutes ${NAME} into the
+  # realm JSON while reading it. Two behaviours drive the gating:
+  #   - the operator marks these env vars optional:false, so a placeholders entry
+  #     whose Secret is missing stops the import Job outright;
+  #   - StringPropertyReplacer leaves "${NAME}" verbatim when the variable is
+  #     unset, so an ungated reference would seed a literal "${...}" as a password.
+  # Therefore every ${NAME} used below is emitted under exactly the same condition
+  # as its placeholders entry here.
+  {{- if or keycloakRealmAdminConfigured oidcClientSecretsConfigured }}
+  placeholders:
+    {{- if keycloakRealmAdminConfigured }}
+    OC_ADMIN_PASSWORD:
+      secret:
+        name: {{ dedicatedSecretFilename "keycloak-realm-admin" | trimSuffix ".yaml" }}
+        key: password
+    {{- end }}
+    {{- if oidcClientSecretsConfigured }}
+    OPENCENTER_CLIENT_SECRET:
+      secret:
+        name: {{ dedicatedSecretFilename "keycloak-realm-client-secrets" | trimSuffix ".yaml" }}
+        key: client-secret
+    GRAFANA_CLIENT_SECRET:
+      secret:
+        name: {{ dedicatedSecretFilename "keycloak-realm-client-secrets" | trimSuffix ".yaml" }}
+        key: grafana-client-secret
+    {{- end }}
+  {{- end }}
   realm:
     id: opencenter
     realm: opencenter
@@ -69,9 +98,10 @@ spec:
         - name: admin
           description: ""
           composite: true
+          # No `realm:` composites: this role used to list itself, which Keycloak
+          # tolerated but which is a self-reference, not a grant. Its privileges
+          # are the client roles below.
           composites:
-            realm:
-              - admin
             client:
               realm-management:
                 - manage-identity-providers
@@ -359,8 +389,12 @@ spec:
         description: OIDC client for Kubernetes API authentication
         enabled: true
         publicClient: false
-        {{- if .Secrets.Keycloak.ClientSecret }}
-        secret: {{ .Secrets.Keycloak.ClientSecret | quote }}
+        {{- if oidcClientSecretsConfigured }}
+        # Resolved from the keycloak-namespace Secret at import time; see
+        # spec.placeholders. Never inline the value here: this manifest is a
+        # rendered file in Git and is not a kind: Secret, so neither SOPS nor
+        # ScanGitOpsSecrets would protect a literal.
+        secret: "${OPENCENTER_CLIENT_SECRET}"
         {{- end }}
         standardFlowEnabled: true
         directAccessGrantsEnabled: false
@@ -431,8 +465,8 @@ spec:
         baseUrl: https://{{ $grafanaHost }}
         enabled: true
         publicClient: false
-        {{- if .Secrets.Keycloak.GrafanaClientSecret }}
-        secret: {{ .Secrets.Keycloak.GrafanaClientSecret | quote }}
+        {{- if oidcClientSecretsConfigured }}
+        secret: "${GRAFANA_CLIENT_SECRET}"
         {{- end }}
         standardFlowEnabled: true
         implicitFlowEnabled: false
@@ -496,10 +530,21 @@ spec:
         lastName: User
         groups:
           - /cluster-admins
+        # The credential is emitted only when secrets.keycloak.realm_admin_password
+        # holds a real value, and then only as a placeholder resolved from the
+        # keycloak-namespace Secret. A literal password here would ship in this
+        # repository and be public on every cluster. With no password set the user
+        # is still created (so /cluster-admins group mapping and RBAC keep working)
+        # but cannot log in, which is the safe default. Note the import runs with
+        # --override=false and applies a credential only when creating the user, so
+        # neither a later value change nor a re-deploy resets an existing password,
+        # including one changed at forced first login.
+        {{- if keycloakRealmAdminConfigured }}
         credentials:
           - type: password
             temporary: true
-            value: "ChangeMeImmediately123!"
+            value: "${OC_ADMIN_PASSWORD}"
+        {{- end }}
     browserSecurityHeaders:
       contentSecurityPolicyReportOnly: ""
       xContentTypeOptions: nosniff

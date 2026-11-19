@@ -331,6 +331,10 @@ func renderTemplateAtomic(path, dst string, cfg v2.Config, workspace *GitOpsWork
 			return secretartifacts.GrafanaOAuthSecretFilename, nil
 		case "keycloak-admin":
 			return secretartifacts.KeycloakAdminSecretFilename, nil
+		case "keycloak-realm-admin":
+			return secretartifacts.KeycloakRealmAdminSecretFilename, nil
+		case "keycloak-realm-client-secrets":
+			return secretartifacts.KeycloakRealmClientSecretsFilename, nil
 		default:
 			return "", fmt.Errorf("unknown dedicated secret kind %q", kind)
 		}
@@ -344,6 +348,19 @@ func renderTemplateAtomic(path, dst string, cfg v2.Config, workspace *GitOpsWork
 	// dedicatedSecretArtifacts so `secrets sync` owns exactly the rendered file.
 	funcMap["keycloakAdminBootstrapConfigured"] = func() bool {
 		return isConfiguredSecret(cfg.Secrets.Keycloak.AdminPassword)
+	}
+
+	// keycloakRealmAdminConfigured gates oc.admin's credential in the realm
+	// import. The gate has to be shared by three places at once -- the Secret, the
+	// spec.placeholders entry, and the credentials block that references it --
+	// because Keycloak's placeholder substitution leaves "${KEY}" verbatim when the
+	// environment variable is absent (StringPropertyReplacer falls back to the
+	// literal) and the operator marks placeholder env vars optional:false, so a
+	// half-wired import either seeds the literal "${...}" as the password or fails
+	// the Job outright. With the credential omitted the user is still created,
+	// just without a password, which is the safe state.
+	funcMap["keycloakRealmAdminConfigured"] = func() bool {
+		return isConfiguredSecret(cfg.Secrets.Keycloak.RealmAdminPassword)
 	}
 
 	// autoServices returns service names that use auto-descriptors (no explicit

@@ -381,6 +381,10 @@ func NewV2DefaultWithRegion(name, provider, region string) (*Config, error) {
 				// name keeps the master-realm operator account identifiable.
 				AdminUser:     "oc-admin",
 				AdminPassword: PlaceholderSecret,
+				// Placeholder on purpose: the realm import omits oc.admin's
+				// credential entirely until an operator sets a real value, rather
+				// than inventing a password (or shipping the old published one).
+				RealmAdminPassword: PlaceholderSecret,
 			},
 			Headlamp: HeadlampSecrets{
 				OIDCClientSecret: PlaceholderSecret,

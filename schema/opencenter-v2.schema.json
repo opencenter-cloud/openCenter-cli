@@ -9786,6 +9786,9 @@
             },
             "grafana_client_secret": {
               "type": "string"
+            },
+            "realm_admin_password": {
+              "type": "string"
             }
           },
           "type": "object"

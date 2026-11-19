@@ -116,12 +116,38 @@ func TestGrafanaOAuthSecretMatchesRealmClient(t *testing.T) {
 
 	realm := mustReadFile(t, filepath.Join(root,
 		"services", "keycloak", "20-keycloak", "opencenter-realm.yaml"))
+	// The realm no longer carries either secret inline: it references them through
+	// spec.placeholders, which the operator exports as import-Job environment
+	// variables. The invariant is unchanged -- grafana-oauth must resolve to the
+	// grafana secret and never the opencenter one -- it is just asserted across the
+	// extra hop, which is what makes the pairing worth testing here: a realm that
+	// points grafana-oauth at the wrong placeholder, or a Secret whose keys are
+	// swapped, both still yield invalid_client at runtime.
 	grafanaBlock := clientBlock(t, realm, "grafana-oauth")
-	require.Contains(t, grafanaBlock, `secret: "`+grafanaSecret+`"`)
+	require.Contains(t, grafanaBlock, `secret: "${GRAFANA_CLIENT_SECRET}"`)
+	require.NotContains(t, grafanaBlock, "${OPENCENTER_CLIENT_SECRET}")
+	require.NotContains(t, grafanaBlock, grafanaSecret, "the realm must not hold the secret itself")
 	require.NotContains(t, grafanaBlock, opencenterSecret)
 
 	opencenterBlock := clientBlock(t, realm, "opencenter")
-	require.Contains(t, opencenterBlock, `secret: "`+opencenterSecret+`"`)
+	require.Contains(t, opencenterBlock, `secret: "${OPENCENTER_CLIENT_SECRET}"`)
+	require.NotContains(t, opencenterBlock, opencenterSecret, "the realm must not hold the secret itself")
+
+	// Assert the indirection resolves: each placeholder must name the key that
+	// actually holds its own secret. A swapped key pair yields invalid_client at
+	// runtime and is invisible from either file alone.
+	placeholders := realmPlaceholders(t, realm)
+	require.Equal(t, map[string]string{
+		"GRAFANA_CLIENT_SECRET":    "keycloak-realm-client-secrets/grafana-client-secret",
+		"OPENCENTER_CLIENT_SECRET": "keycloak-realm-client-secrets/client-secret",
+	}, placeholders, "each placeholder resolves to the key holding its own secret")
+
+	realmClientSecrets := mustReadFile(t, filepath.Join(root,
+		"services", "keycloak", "20-keycloak", "keycloak-realm-client-secrets.yaml"))
+	require.Contains(t, realmClientSecrets, `client-secret: "`+opencenterSecret+`"`)
+	require.Contains(t, realmClientSecrets, `grafana-client-secret: "`+grafanaSecret+`"`)
+	require.Contains(t, realmClientSecrets, "namespace: keycloak",
+		"placeholder env vars resolve namespace-locally, so the Secret must sit beside the realm")
 
 	// The Envoy Gateway OIDC policies authenticate as the opencenter client.
 	// They live in the descriptor-rendered oidc-security-policies overlay.

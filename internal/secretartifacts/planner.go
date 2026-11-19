@@ -35,6 +35,22 @@ const (
 	// It lives in services/keycloak/20-keycloak, the one Keycloak path whose Flux
 	// Kustomization decrypts with sops-age, so it can be committed encrypted.
 	KeycloakAdminSecretFilename = "keycloak-admin-credentials.yaml"
+	// KeycloakRealmAdminSecretFilename feeds the opencenter realm import's
+	// spec.placeholders, which the operator exports as an environment variable in
+	// the import Job. Because that env var resolves with valueFrom.secretKeyRef it
+	// is namespace-local, so this Secret also lives beside the realm CR in
+	// services/keycloak/20-keycloak and is decrypted by the same sops-age stage.
+	// It carries only `password`: the oc.admin username is a fixed literal in the
+	// realm import, not a configurable.
+	KeycloakRealmAdminSecretFilename = "keycloak-realm-admin-credentials.yaml"
+	// KeycloakRealmClientSecretsFilename carries the two OIDC client secrets for
+	// the realm import's spec.placeholders. It duplicates values the gateway-oidc
+	// and grafana-oauth Secrets already publish in the observability namespace:
+	// placeholder env vars resolve namespace-locally and the realm lives in
+	// `keycloak`, so a realm-namespace copy is the only way to keep both the
+	// rendered realm manifest and the SecurityPolicies credentialed without
+	// inlining a secret into a non-Secret manifest.
+	KeycloakRealmClientSecretsFilename = "keycloak-realm-client-secrets.yaml"
 
 	// defaultKeycloakAdminUser is the master-realm login when
 	// secrets.keycloak.admin_user is unset. It matches the config default and the
@@ -667,10 +683,12 @@ func DedicatedSecretFilename(relative string) (dir string, filename string, ok b
 		// which is not a service, so the directory is fixed rather than derived
 		// from the owning service's namespace.
 		return dir, filename, true
-	case "keycloak/20-keycloak/" + KeycloakAdminSecretFilename:
-		// The Keycloak CR names this Secret in spec.bootstrapAdmin.user.secret, and the
-		// keycloak-cr Flux Kustomization that applies this path is the one with
-		// sops-age decryption.
+	case "keycloak/20-keycloak/" + KeycloakAdminSecretFilename,
+		"keycloak/20-keycloak/" + KeycloakRealmAdminSecretFilename,
+		"keycloak/20-keycloak/" + KeycloakRealmClientSecretsFilename:
+		// Both Keycloak Secrets are named by the CR/realm-import in the keycloak
+		// namespace, and the keycloak-cr Flux Kustomization that applies this path
+		// is the one with sops decryption.
 		return dir, filename, true
 	}
 	return "", "", false
@@ -791,6 +809,37 @@ func dedicatedSecretArtifacts(cfg *v2.Config) ([]Artifact, error) {
 			owner:         "keycloak-admin",
 			targetService: "keycloak",
 			payload:       map[string]interface{}{"username": user, "password": password},
+		})
+	}
+
+	if password := strings.TrimSpace(cfg.Secrets.Keycloak.RealmAdminPassword); !isPlaceholderSecret(password) &&
+		declaresService(cfg, "keycloak") && isTargetServiceEnabled(cfg, "keycloak") {
+		// Same gate as the keycloakRealmAdminConfigured template helper, which also
+		// gates the realm's spec.placeholders entry and oc.admin's credentials
+		// block. Password only: the import substitutes just this value, and the
+		// oc.admin username is a literal in the realm manifest.
+		planned = append(planned, dedicated{
+			dir:           "keycloak/20-keycloak",
+			filename:      KeycloakRealmAdminSecretFilename,
+			owner:         "keycloak-realm-admin",
+			targetService: "keycloak",
+			payload:       map[string]interface{}{"password": password},
+		})
+	}
+
+	if oidcClientSecretsConfigured(cfg) &&
+		declaresService(cfg, "keycloak") && isTargetServiceEnabled(cfg, "keycloak") {
+		// Same gate as the keycloak-realm-client-secrets renderer and the realm's
+		// OPENCENTER_CLIENT_SECRET / GRAFANA_CLIENT_SECRET placeholders.
+		planned = append(planned, dedicated{
+			dir:           "keycloak/20-keycloak",
+			filename:      KeycloakRealmClientSecretsFilename,
+			owner:         "keycloak-realm-client-secrets",
+			targetService: "keycloak",
+			payload: map[string]interface{}{
+				"client-secret":         cfg.Secrets.Keycloak.ClientSecret,
+				"grafana-client-secret": cfg.Secrets.Keycloak.GrafanaClientSecret,
+			},
 		})
 	}
 

@@ -200,7 +200,7 @@ type LokiSecrets struct {
 }
 
 type KeycloakSecrets struct {
-	ClientSecret string `yaml:"client_secret,omitempty" json:"client_secret,omitempty"`
+	ClientSecret string `yaml:"client_secret,omitempty" json:"client_secret,omitempty" jsonschema:"secret=true,description=Client secret of the opencenter OIDC client"`
 	// GrafanaClientSecret is the client secret of the realm's dedicated
 	// `grafana-oauth` OIDC client. It is deliberately separate from
 	// ClientSecret (the `opencenter` client used by the Kubernetes API,
@@ -224,8 +224,27 @@ type KeycloakSecrets struct {
 	// The operator creates the user once and never updates it from the Secret,
 	// so changing admin_password later does not rotate the live credential;
 	// delete the master-realm user (or its credential) to re-apply.
-	AdminUser     string `yaml:"admin_user,omitempty" json:"admin_user,omitempty"`
-	AdminPassword string `yaml:"admin_password,omitempty" json:"admin_password,omitempty"`
+	AdminUser     string `yaml:"admin_user,omitempty" json:"admin_user,omitempty" jsonschema:"description=Master-realm bootstrap admin username"`
+	AdminPassword string `yaml:"admin_password,omitempty" json:"admin_password,omitempty" jsonschema:"secret=true,description=Master-realm bootstrap admin password"`
+	// RealmAdminPassword is the password of the realm-level `oc.admin` user that
+	// the opencenter realm import creates. Unlike AdminPassword it is not consumed
+	// by the CR: the realm import resolves it at import time through
+	// spec.placeholders, which the operator turns into an environment variable in
+	// the import Job and Keycloak then substitutes into the realm JSON (see
+	// secretartifacts.KeycloakRealmAdminSecretFilename). This is NOT the
+	// master-realm account; absent a realmRoles grant oc.admin is a platform login
+	// whose reach is the /cluster-admins group, not the Admin Console.
+	//
+	// Two consequences of the import path that are easy to miss:
+	//   - The import runs with --override=false and Keycloak applies a credential
+	//     only when it creates the user, so changing this value does NOT reset an
+	//     existing oc.admin password. The first import wins, and a forced
+	//     first-login change is never reverted by a later deploy.
+	//   - Keycloak's placeholder substitution leaves ${KEY} verbatim when the
+	//     environment variable is absent, so this field and the Secret that feeds
+	//     it are gated on the same condition as the credentials block itself: a
+	//     literal "${...}" must never reach the realm as a password.
+	RealmAdminPassword string `yaml:"realm_admin_password,omitempty" json:"realm_admin_password,omitempty" jsonschema:"secret=true,description=Password of the opencenter realm oc.admin user"`
 }
 
 type HeadlampSecrets struct {

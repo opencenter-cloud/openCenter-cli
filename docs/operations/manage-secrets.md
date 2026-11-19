@@ -6,7 +6,7 @@ description: Generate keys and manage encrypted secret files with openCenter.
 doc_type: how-to
 audience: openCenter operators
 tags: [secrets, security]
-last_updated: 2026-11-17
+last_updated: 2026-11-19
 ---
 # Manage secrets
 
@@ -97,9 +97,15 @@ owns the generic ones, so the preflight checks each under its own filename:
 | `services/kube-prometheus-stack/grafana-oauth-secret.yaml` | Grafana's `grafana-oauth` OIDC client secret |
 | `services/oidc-security-policies/gateway-oidc-secret.yaml` | Envoy Gateway OIDC client secret |
 | `services/keycloak/20-keycloak/keycloak-admin-credentials.yaml` | Keycloak master-realm admin (see [Keycloak](../reference/services/keycloak.md#credentials-which-secret-feeds-what)) |
+| `services/keycloak/20-keycloak/keycloak-realm-admin-credentials.yaml` | `oc.admin` password, consumed by the realm import's `spec.placeholders` |
+| `services/keycloak/20-keycloak/keycloak-realm-client-secrets.yaml` | The two OIDC client secrets, re-published in the `keycloak` namespace for the realm import |
+
+The last two sit in the `keycloak` namespace rather than beside their siblings
+because realm-import placeholders resolve `secretKeyRef` namespace-locally; see
+[Keycloak → Why the realm import duplicates the two client secrets](../reference/services/keycloak.md#why-the-realm-import-duplicates-the-two-client-secrets).
 
 The gates are not all identical, which matters when you set placeholders by hand.
-The two OIDC Secrets and the Keycloak admin Secret are rendered only when their
+The two OIDC Secrets and all three Keycloak Secrets are rendered only when their
 credential is a real value rather than the `CHANGEME` placeholder, so a service
 left on placeholders produces no manifest and nothing stub-shaped reaches Git.
 The Grafana admin Secret gates on merely *non-empty* (`admin_password != ""`),

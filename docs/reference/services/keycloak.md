@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-11-17
+last_updated: 2026-11-19
 id: service-keycloak
 title: "Keycloak"
 sidebar_label: Keycloak
@@ -60,7 +60,7 @@ The config dependency graph records `olm` and `postgres-operator` for Keycloak. 
 
 ## Credentials: which Secret feeds what
 
-`KeycloakSecrets` declares four fields, and each reaches the cluster through a
+`KeycloakSecrets` declares five fields, and each reaches the cluster through a
 Secret the renderers emit under its own filename rather than the generic
 per-service `secret.yaml`. `secrets_validator.go` carries no Keycloak mapping
 because none of these arrive on that route; the planner
@@ -70,13 +70,64 @@ path so `secrets sync` encrypts it.
 | Field | Secret | Consumer |
 |-------|--------|----------|
 | `admin_user`, `admin_password` | `services/keycloak/20-keycloak/keycloak-admin-credentials.yaml` | Keycloak CR `spec.bootstrapAdmin.user.secret` (master realm) |
+| `realm_admin_password` | `services/keycloak/20-keycloak/keycloak-realm-admin-credentials.yaml` | realm import `spec.placeholders` → `${OC_ADMIN_PASSWORD}` |
 | `client_secret` | `services/oidc-security-policies/gateway-oidc-secret.yaml` | Envoy Gateway OIDC `SecurityPolicy` |
 | `grafana_client_secret` | `services/kube-prometheus-stack/grafana-oauth-secret.yaml` | Grafana's OIDC client, via `$__file` |
+| `client_secret`, `grafana_client_secret` | `services/keycloak/20-keycloak/keycloak-realm-client-secrets.yaml` | realm import `spec.placeholders` → `${OPENCENTER_CLIENT_SECRET}`, `${GRAFANA_CLIENT_SECRET}` |
 
-The admin Secret lands in `services/keycloak/20-keycloak` because that stage's
+The Keycloak Secrets land in `services/keycloak/20-keycloak` because that stage's
 Flux Kustomization (`services/fluxcd/keycloak.yaml`, `keycloak-cr`) is the one
-Keycloak path configured with `decryption: provider: sops`, so the credential
-can be committed encrypted. `admin_user` defaults to `oc-admin`.
+Keycloak path configured with `decryption: provider: sops`, so credentials can be
+committed encrypted. `admin_user` defaults to `oc-admin`.
+
+### Why the realm import duplicates the two client secrets
+
+The realm manifests themselves never hold a credential. `opencenter-realm.yaml`
+references values through `spec.placeholders`, which the operator exports as
+environment variables in the realm-import Job and Keycloak substitutes into the
+realm JSON while reading it. Because that env var resolves through
+`valueFrom.secretKeyRef` it is namespace-local, and the realm lives in
+`keycloak` -- so the two client secrets get a second copy in that namespace even
+though `gateway-oidc-secret` and `grafana-oauth-secret` already publish them in
+the observability one. Three copies of two values is a real cost of this
+mechanism, not an oversight.
+
+Two behaviours force every placeholder reference and its Secret to be gated on
+exactly the same condition:
+
+* the operator declares each placeholder env var `optional: false`, so a
+  `placeholders` entry whose Secret is missing fails the import Job outright; and
+* Keycloak's substitution leaves `${NAME}` verbatim when the variable is unset, so
+  an ungated reference would seed the literal string `${OC_ADMIN_PASSWORD}` as
+  `oc.admin`'s password.
+
+Neither failure is visible from a single rendered file, which is what
+`TestKeycloakRealmAdminCredentialOnlyWhenConfigured` pins.
+
+### `oc.admin` has no password until you set one
+
+`realm_admin_password` defaults to the init placeholder, and while it holds that
+value `oc.admin` is created **without a credential**: the user exists, so the
+`/cluster-admins` group mapping and whatever RBAC Manager derives from it keep
+working, but nobody can sign in as it. Set it deliberately:
+
+```bash
+opencenter cluster set ORG/CLUSTER \
+  "secrets.keycloak.realm_admin_password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+```
+
+`oc.admin` is a *user* password, so unlike the client secrets it is subject to the
+realm `password_policy` (`length(12) and upperCase(1) and lowerCase(1) and
+digits(1) and specialChars(1)`). A value that violates it makes the import fail.
+`cluster init` does not generate this credential, precisely because
+`GenerateRandomPassword` cannot guarantee that policy is met -- generate the value
+yourself and keep it in your secret manager.
+
+This credential is also create-once in the same way the master-realm one is, with
+an extra wrinkle: the import runs with `--override=false` and Keycloak applies a
+credential only when it creates the user. So changing `realm_admin_password` and
+re-deploying will **not** reset an existing `oc.admin` password, and a password
+changed at the forced first login is never reverted by a later deploy either.
 
 `spec.bootstrapAdmin.user.secret` takes a bare Secret **name** -- not a
 `secret/key` pair, and not the `usernameSecret`/`passwordSecret` object form the
@@ -141,17 +192,22 @@ are easy to confuse because two of them are named like administrators:
 | Identity | Created by | Can administer |
 |----------|-----------|----------------|
 | `oc-admin` (master realm) | the operator, from `spec.bootstrapAdmin.user.secret` | the Admin Console, all realms |
-| `oc.admin` (`opencenter` realm) | this realm import | Kubernetes RBAC via its `/cluster-admins` group -- **not** the Admin Console |
+| `oc.admin` (`opencenter` realm) | this realm import | Kubernetes RBAC via its `/cluster-admins` group -- **not** the Admin Console, and no password at all until `realm_admin_password` is set |
 | `service-account-opencenter` | this realm import | nothing interactive; the OIDC service account behind the `opencenter` client |
 
 `oc.admin` is deliberately a *login* for the platform, not a console
 administrator. The import gives it the `/cluster-admins` group and no realm
 roles, so it cannot open `/admin/master/console` or the `opencenter` realm's
-console. The realm does define a composites-complete `admin` realm role
-(`opencenter-realm.yaml.tpl:69-99`: `manage-users`, `manage-realm`,
-`query-realms`, `impersonation`), but no user or group is assigned to it -- it is
-available for an operator to grant, not wired to anyone by default. Realm-level
-console administration is expected to go through the master-realm account.
+console. The realm does define an `admin` realm role carrying the usual
+privileges (`manage-users`, `manage-realm`, `query-realms`, `impersonation` and
+the rest as client-role composites), but no user or group is assigned to it --
+verified on a live cluster, zero users and zero groups hold it. It exists for an
+operator to grant; realm-level console administration is expected to go through
+the master-realm account.
+
+Verified against a running cluster, all seven realm groups -- `/cluster-admins`
+included -- carry no realm or client role mappings of their own, so no group
+grants console access transitively either.
 
 What `/cluster-admins` grants inside the cluster is decided by RBAC Manager,
 whose templates live in the base repository under

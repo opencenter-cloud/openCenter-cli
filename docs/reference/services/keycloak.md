@@ -193,17 +193,25 @@ administrators:
 | Identity | Created by | Can administer |
 |----------|-----------|----------------|
 | `oc-admin` (master realm) | the operator, from `spec.bootstrapAdmin.user.secret` | the Admin Console, all realms |
-| `oc.admin` (`opencenter` realm) | this realm import | Kubernetes RBAC via its `/cluster-admins` group, and the `opencenter` realm's console via the `admin` realm role -- no password at all until `realm_admin_password` is set |
+| `oc.admin` (`opencenter` realm) | this realm import | Kubernetes RBAC via its `/cluster-admins` group, and -- on a fresh import only -- the `opencenter` realm's console via the `admin` realm role; no password at all until `realm_admin_password` is set |
 | `service-account-opencenter` | this realm import | nothing interactive; the OIDC service account behind the `opencenter` client |
 
-`oc.admin` is both the platform login and the `opencenter` realm's console
-administrator. The import gives it the `/cluster-admins` group and the realm
-`admin` role: a composite role whose privileges are client roles (`manage-users`,
-`manage-realm`, `query-realms`, `impersonation` and the rest). The role used to
-exist with nobody assigned to it -- verified on a live cluster, zero users and zero
-groups held it -- so every realm-scoped operation meant handing out the
-cluster-wide master-realm account. Holding `admin` scopes `oc.admin` to its own
-realm's console; it still cannot open `/admin/master/console`.
+`oc.admin` is both the platform login and, on a realm imported after this grant,
+the `opencenter` realm's console administrator. The import gives it the
+`/cluster-admins` group and the realm `admin` role: a composite role whose
+privileges are client roles (`manage-users`, `manage-realm`, `query-realms`,
+`impersonation` and the rest). The role used to exist with nobody assigned to it --
+verified on a live cluster, zero users and zero groups held it -- so every
+realm-scoped operation meant handing out the cluster-wide master-realm account.
+Holding `admin` scopes `oc.admin` to its own realm's console; it still cannot open
+`/admin/master/console`.
+
+Like the credential, the role mapping is create-once: the import runs with
+`--override=false` and Keycloak does not merge roles into a user it already
+created. So a realm that predates this change does **not** gain it on the next
+re-deploy -- upgrading an existing realm means re-creating the `oc.admin` user or
+mapping the role in the console. Check the live user's role mappings before
+assuming realm administration is available there.
 
 Verified against a running cluster, all seven realm groups -- `/cluster-admins`
 included -- carry no realm or client role mappings of their own, so no group

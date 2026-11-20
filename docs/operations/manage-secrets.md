@@ -6,7 +6,7 @@ description: Generate keys and manage encrypted secret files with openCenter.
 doc_type: how-to
 audience: openCenter operators
 tags: [secrets, security]
-last_updated: 2026-11-19
+last_updated: 2026-11-20
 ---
 # Manage secrets
 
@@ -103,6 +103,48 @@ owns the generic ones, so the preflight checks each under its own filename:
 The last two sit in the `keycloak` namespace rather than beside their siblings
 because realm-import placeholders resolve `secretKeyRef` namespace-locally; see
 [Keycloak → Why the realm import duplicates the two client secrets](../reference/services/keycloak.md#why-the-realm-import-duplicates-the-two-client-secrets).
+The table is the planner's dedicated set in full: `dedicatedSecretArtifacts`
+plans exactly these six paths and `DedicatedSecretFilename` recognizes the same
+six. (The cert-manager DNS-credential Secrets are sync-owned too, through their
+own planner shape rather than this set.)
+
+### Upgrading a cluster when a dedicated path is new
+
+Sync keeps a ledger of the paths it owns -- `.opencenter-secret-artifacts.json` in
+the overlay root -- and refuses to write a file that sits at a planned path with no
+record of its own: `existing unowned secret artifact; refusing to adopt`. The guard
+exists so sync cannot overwrite a Secret it did not write, and it bites on upgrade
+whenever a path joins the dedicated set: `cluster generate` on the newer version
+renders that manifest in plaintext at exactly the path sync now plans to own, the
+ledger written by the older version has no record of it, and the plain `secrets
+sync` that follows reports the refusal instead of encrypting the file. The two
+realm Keycloak Secrets arrived this way -- they are newer than the master-realm one
+and joined the dedicated set in the change that moved those credentials out of the
+realm manifest. Resolve it once with:
+
+```bash
+opencenter secrets sync ORG/CLUSTER --force
+```
+
+`--force` adopts the path: it records the file in the ledger, so a later plain sync
+treats it as its own, snapshots the previous bytes so a failed sync can roll the
+file back, and rewrites it SOPS-encrypted with the values from the cluster config.
+On its own the flag also means "rewrite even with no detected drift", which is why
+adoption needs it. Adoption is a repository operation and sync never contacts a
+cluster: what it commits to Git reaches the live Secret when Flux applies it, so
+adopting a path whose credential you already rotated on the cluster is a decision
+about which value should win. Two things `--force` does not do: it never adopts a
+hand-authored file at the generic `services/<service>/secret.yaml` path, which
+stays unadoptable either way, and it cannot repair a realm that already exists --
+`oc.admin`'s credential and its `admin` role grant are create-once, so
+re-deploying does not apply them to a user Keycloak already created; see [Keycloak
+→ The realm administrator password is generated at
+init](../reference/services/keycloak.md#the-realm-administrator-password-is-generated-at-init).
+
+No refusal fires while the credential is still `CHANGEME`: the renderer emits no
+manifest for a placeholder and the planner plans no artifact for it, so there is
+nothing at the path and nothing to adopt. The gap opens when the credential first
+holds a real value.
 
 The gates are not all identical, which matters when you set placeholders by hand.
 The two OIDC Secrets and all three Keycloak Secrets are rendered only when their

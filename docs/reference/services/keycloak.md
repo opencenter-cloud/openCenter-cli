@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-11-19
+last_updated: 2026-11-20
 id: service-keycloak
 title: "Keycloak"
 sidebar_label: Keycloak
@@ -12,7 +12,7 @@ tags: [keycloak, identity, services]
 
 **Purpose:** For platform engineers, operators, documents keycloak service configuration, runtime validation, dependencies, and descriptor conditions.
 
-> **Evidence:** `internal/config/services/keycloak.go`, `internal/config/v2/defaults.go`, `internal/services/plugins/keycloak.go`, `internal/config/services/dependency_validator.go`, `internal/config/services/deprecations.go`, `internal/services/plugins/registry.go`, and `internal/services/descriptors/data/service-keycloak.yaml`.
+> **Evidence:** `internal/config/services/keycloak.go`, `internal/config/v2/defaults.go`, `internal/config/v2/readiness.go`, `internal/cluster/init_service.go`, `internal/util/passwordpolicy/policy.go`, `internal/services/plugins/keycloak.go`, `internal/config/services/dependency_validator.go`, `internal/config/services/deprecations.go`, `internal/services/plugins/registry.go`, and `internal/services/descriptors/data/service-keycloak.yaml`.
 
 ## Configuration
 
@@ -104,24 +104,64 @@ exactly the same condition:
 Neither failure is visible from a single rendered file, which is what
 `TestKeycloakRealmAdminCredentialOnlyWhenConfigured` pins.
 
-### `oc.admin` has no password until you set one
+### The realm administrator password is generated at init
 
-`realm_admin_password` defaults to the init placeholder, and while it holds that
-value `oc.admin` is created **without a credential**: the user exists, so the
-`/cluster-admins` group mapping and whatever RBAC Manager derives from it keep
-working, but nobody can sign in as it. Set it deliberately:
+`cluster init` fills `secrets.keycloak.realm_admin_password`, on a cluster with
+Keycloak or the Keycloak OIDC provider enabled, with a generated 32-character
+password that satisfies the realm policy, so a fresh cluster has a realm
+administrator you can sign in as -- the import marks the credential
+`temporary: true`, so Keycloak forces a password change at that first login.
+Leaving it as a placeholder is the worse default: a new cluster nobody can log
+into is less useful than a generated credential you can rotate. (The master-realm
+`admin_password` is still left at `CHANGEME` on purpose -- that one gates the
+cluster-wide superuser.)
+
+Init fills the field only when it is empty or still the `CHANGEME` placeholder,
+matched case-insensitively, and never overwrites a value you set. The generated
+value lives in the cluster config and, encrypted, in
+`services/keycloak/20-keycloak/keycloak-realm-admin-credentials.yaml`, where
+`secrets sync` encrypts it; on a deployed cluster, in the `password` key of the
+`keycloak-realm-admin-credentials` Secret in the `keycloak` namespace.
+
+`oc.admin` is a *user* password, so unlike the client secrets it is governed by
+the realm `password_policy` (`length(12) and upperCase(1) and lowerCase(1) and
+digits(1) and specialChars(1)`), and a value containing a double quote or a
+backslash is refused as well, because the realm import substitutes it into the
+realm JSON as raw text with no escaping. That is why init generates it through
+`passwordpolicy.KeycloakRealmPasswordPolicy` instead of the plain
+`GenerateRandomPassword` the client secrets use: plain random draws from the same
+70-character charset violate the policy about **6%** of the time -- roughly one
+in sixteen (measured 1215 failures in 20,000 draws) -- because that generator
+indexes the charset with `byte % 70` and 70 does not divide 256, so the tail of
+the charset, where the digits and the specials sit, is under-sampled. Generating a
+user password that way would leave roughly one fresh cluster in sixteen holding a
+credential the realm refuses.
+
+`cluster validate` shape-checks a value you supply yourself and reports the
+failure at `secrets.keycloak.realm_admin_password`, naming the policy string
+`length(12) and upperCase(1) and lowerCase(1) and digits(1) and specialChars(1)`;
+presence is deliberately not required. So hand-supply from your secret manager
+rather than from a generic random-token helper: a URL-safe token, for example,
+carries `-` and `_`, which Keycloak counts as special characters, but nothing in
+`secrets.token_urlsafe` guarantees an uppercase letter, a lowercase letter or a
+digit, so such a value can fail the policy -- `cluster validate` is what stops it
+reaching the import.
 
 ```bash
 opencenter cluster set ORG/CLUSTER \
-  "secrets.keycloak.realm_admin_password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+  secrets.keycloak.realm_admin_password='<value from your secret manager>'
 ```
 
-`oc.admin` is a *user* password, so unlike the client secrets it is subject to the
-realm `password_policy` (`length(12) and upperCase(1) and lowerCase(1) and
-digits(1) and specialChars(1)`). A value that violates it makes the import fail.
-`cluster init` does not generate this credential, precisely because
-`GenerateRandomPassword` cannot guarantee that policy is met -- generate the value
-yourself and keep it in your secret manager.
+To get a cluster with no realm login at all, clear the value after init:
+
+```bash
+opencenter cluster set ORG/CLUSTER secrets.keycloak.realm_admin_password=CHANGEME
+```
+
+While the field is empty or holds that placeholder, `oc.admin` is created
+**without a credential**: the user exists, so the `/cluster-admins` group mapping
+and whatever RBAC Manager derives from it keep working, but nobody can sign in as
+it.
 
 This credential is also create-once in the same way the master-realm one is, with
 an extra wrinkle: the import runs with `--override=false` and Keycloak applies a
@@ -193,7 +233,7 @@ administrators:
 | Identity | Created by | Can administer |
 |----------|-----------|----------------|
 | `oc-admin` (master realm) | the operator, from `spec.bootstrapAdmin.user.secret` | the Admin Console, all realms |
-| `oc.admin` (`opencenter` realm) | this realm import | Kubernetes RBAC via its `/cluster-admins` group, and -- on a fresh import only -- the `opencenter` realm's console via the `admin` realm role; no password at all until `realm_admin_password` is set |
+| `oc.admin` (`opencenter` realm) | this realm import | Kubernetes RBAC via its `/cluster-admins` group, and -- on a fresh import only -- the `opencenter` realm's console via the `admin` realm role; its password is generated by `cluster init` and withheld only if you clear it to `CHANGEME` |
 | `service-account-opencenter` | this realm import | nothing interactive; the OIDC service account behind the `opencenter` client |
 
 `oc.admin` is both the platform login and, on a realm imported after this grant,
@@ -204,7 +244,11 @@ privileges are client roles (`manage-users`, `manage-realm`, `query-realms`,
 verified on a live cluster, zero users and zero groups held it -- so every
 realm-scoped operation meant handing out the cluster-wide master-realm account.
 Holding `admin` scopes `oc.admin` to its own realm's console; it still cannot open
-`/admin/master/console`.
+`/admin/master/console`. One consequence worth stating plainly: a single
+`oc.admin` credential now reaches realm administration and, through the
+`/cluster-admins` group, Kubernetes authorization, and its `impersonation`
+composite lets it act as any user in the realm -- so treat that password with the
+same care as the master-realm one.
 
 Like the credential, the role mapping is create-once: the import runs with
 `--override=false` and Keycloak does not merge roles into a user it already

@@ -367,9 +367,26 @@ spec:
               lightweight.claim: "false"
               access.token.claim: "true"
               claim.name: groups
+      # Declared because the template declares its own clientScopes list, which
+      # Keycloak treats as the complete set: it does not install its built-in
+      # scopes alongside a declared one. Every scope referenced below or by any
+      # client must appear here (guarded by TestRealmClientScopeReferencesAreDeclared).
+      - name: service_account
+        description: 'Specific mapper to enable the OpenID Connect Service Account feature. FYI-Only installs a client level role. Works only on REST endpoints. Cannot be used to grant access to any resource servers.'
+        protocol: openid-connect
+        attributes:
+          include.in.token.scope: "false"
+          display.on.consent.screen: "false"
+        protocolMappers:
+          - name: service_account
+            protocol: openid-connect
+            protocolMapper: oidc-userserviceaccountstore-mapper
+            consentRequired: false
+            config:
+              access.token.claim: "true"
+              id.token.claim: "true"
+              userinfo.token.claim: "true"
     defaultDefaultClientScopes:
-      - role_list
-      - saml_organization
       - profile
       - email
       - roles
@@ -377,12 +394,13 @@ spec:
       - acr
       - basic
       - groups
+    # offline_access keeps its reference without being declared as a client scope
+    # below: it was verified present on a live cluster even though the template has
+    # never declared it here (the realm role and the scopeMappings entry above are
+    # declared); its import warning was attributed to declaration order. Exempted in
+    # TestRealmClientScopeReferencesAreDeclared.
     defaultOptionalClientScopes:
       - offline_access
-      - address
-      - phone
-      - microprofile-jwt
-      - organization
     clients:
       - clientId: opencenter
         name: openCenter Cluster
@@ -420,12 +438,11 @@ spec:
           - groups
           - basic
           - email
+        # Pruned: address, phone, organization, microprofile-jwt. Nothing in this
+        # repository consumes their claims (street_address, phone_number, org), and
+        # they were never declared as client scopes, so the import only warned.
         optionalClientScopes:
-          - address
-          - phone
-          - organization
           - offline_access
-          - microprofile-jwt
         protocolMappers:
           - name: groups
             protocol: openid-connect
@@ -493,12 +510,9 @@ spec:
           - groups
           - basic
           - email
+        # Pruned with the same reasoning as the opencenter client above.
         optionalClientScopes:
-          - address
-          - phone
-          - organization
           - offline_access
-          - microprofile-jwt
         protocolMappers:
           - name: client-roles
             protocol: openid-connect

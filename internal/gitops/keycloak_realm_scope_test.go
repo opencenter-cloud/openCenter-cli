@@ -54,6 +54,13 @@ func TestRealmClientScopeReferencesAreDeclared(t *testing.T) {
 					DefaultClientScopes  []string `yaml:"defaultClientScopes"`
 					OptionalClientScopes []string `yaml:"optionalClientScopes"`
 				} `yaml:"clients"`
+				// Realm-level role scope mappings name a client scope too: Keycloak
+				// resolves the clientScope of a scopeMapping against the declared
+				// clientScopes list, so an undeclared name here dangles the same way a
+				// scope list reference does.
+				ScopeMappings []struct {
+					ClientScope string `yaml:"clientScope"`
+				} `yaml:"scopeMappings"`
 			} `yaml:"realm"`
 		} `yaml:"spec"`
 	}
@@ -69,6 +76,23 @@ func TestRealmClientScopeReferencesAreDeclared(t *testing.T) {
 	}
 	require.NotEmpty(t, declared, "the realm declares no clientScopes at all")
 
+	// The exemption list is a deliberate hole in the invariant, so pin its size and
+	// keep it from going stale: an entry that has since been declared in the template
+	// must be dropped, otherwise the hole silently stays wide after the reason for it
+	// is gone.
+	require.Len(t, keycloakInstalledClientScopes, 1,
+		"keycloakInstalledClientScopes must hold exactly offline_access: it is exempted only "+
+			"because it was verified live-present without being declared, per the comment above "+
+			"the realm's defaultOptionalClientScopes in "+realmTemplatePath+"; anything else must "+
+			"be declared, so declare it in the template instead of exempting it here")
+	for _, exempt := range keycloakInstalledClientScopes {
+		require.NotContainsf(t, declared, exempt,
+			"%q is on the Keycloak-installed exemption list but the realm now declares it as a "+
+				"client scope: drop it from keycloakInstalledClientScopes (see the comment above the "+
+				"realm's defaultOptionalClientScopes in %s explaining the exemption) so the exemption "+
+				"stays exactly as wide as the template comment justifies", exempt, realmTemplatePath)
+	}
+
 	// Every reference, tagged with where it came from so a failure names the list.
 	type ref struct{ list, scope string }
 	refs := []ref{}
@@ -77,6 +101,10 @@ func TestRealmClientScopeReferencesAreDeclared(t *testing.T) {
 	}
 	for _, scope := range doc.Spec.Realm.DefaultOptionalClientScopes {
 		refs = append(refs, ref{"realm.defaultOptionalClientScopes", scope})
+	}
+	for _, mapping := range doc.Spec.Realm.ScopeMappings {
+		require.NotEmpty(t, mapping.ClientScope, "a realm scopeMappings entry names no clientScope")
+		refs = append(refs, ref{"realm.scopeMappings[].clientScope", mapping.ClientScope})
 	}
 	require.NotEmpty(t, doc.Spec.Realm.Clients, "the realm declares no clients")
 	for _, client := range doc.Spec.Realm.Clients {

@@ -904,6 +904,12 @@ func TestValidateReadinessKeycloakRealmAdminPasswordShape(t *testing.T) {
 		{name: "empty is valid", password: "", want: false},
 		{name: "whitespace is empty", password: "   ", want: false},
 		{name: "placeholder is valid", password: PlaceholderSecret, want: false},
+		// The lowercase placeholder pins the case-insensitive comparison: the render
+		// gates (isConfiguredSecret / isPlaceholderSecret) are EqualFold on CHANGEME
+		// and withhold the credential for "changeme" too, so readiness must accept it
+		// as well. A "simplification" back to == PlaceholderSecret passes the other
+		// cases and silently breaks that gate symmetry.
+		{name: "lowercase placeholder is valid", password: "changeme", want: false},
 		{name: "compliant value is valid", password: "CorrectHorse3!", want: false},
 		{name: "missing digit fails", password: "CorrectHorseXy!", want: true},
 	}

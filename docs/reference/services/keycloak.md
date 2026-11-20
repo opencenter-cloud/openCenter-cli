@@ -186,28 +186,29 @@ Secret may not match it -- treat the console as the source of truth there.
 
 ### The three Keycloak identities, and who administers what
 
-Three separate accounts exist and only one of them administers the console. They
-are easy to confuse because two of them are named like administrators:
+Three separate accounts exist, and only the master-realm one administers every
+realm. They are easy to confuse because two of them are named like
+administrators:
 
 | Identity | Created by | Can administer |
 |----------|-----------|----------------|
 | `oc-admin` (master realm) | the operator, from `spec.bootstrapAdmin.user.secret` | the Admin Console, all realms |
-| `oc.admin` (`opencenter` realm) | this realm import | Kubernetes RBAC via its `/cluster-admins` group -- **not** the Admin Console, and no password at all until `realm_admin_password` is set |
+| `oc.admin` (`opencenter` realm) | this realm import | Kubernetes RBAC via its `/cluster-admins` group, and the `opencenter` realm's console via the `admin` realm role -- no password at all until `realm_admin_password` is set |
 | `service-account-opencenter` | this realm import | nothing interactive; the OIDC service account behind the `opencenter` client |
 
-`oc.admin` is deliberately a *login* for the platform, not a console
-administrator. The import gives it the `/cluster-admins` group and no realm
-roles, so it cannot open `/admin/master/console` or the `opencenter` realm's
-console. The realm does define an `admin` realm role carrying the usual
-privileges (`manage-users`, `manage-realm`, `query-realms`, `impersonation` and
-the rest as client-role composites), but no user or group is assigned to it --
-verified on a live cluster, zero users and zero groups hold it. It exists for an
-operator to grant; realm-level console administration is expected to go through
-the master-realm account.
+`oc.admin` is both the platform login and the `opencenter` realm's console
+administrator. The import gives it the `/cluster-admins` group and the realm
+`admin` role: a composite role whose privileges are client roles (`manage-users`,
+`manage-realm`, `query-realms`, `impersonation` and the rest). The role used to
+exist with nobody assigned to it -- verified on a live cluster, zero users and zero
+groups held it -- so every realm-scoped operation meant handing out the
+cluster-wide master-realm account. Holding `admin` scopes `oc.admin` to its own
+realm's console; it still cannot open `/admin/master/console`.
 
 Verified against a running cluster, all seven realm groups -- `/cluster-admins`
 included -- carry no realm or client role mappings of their own, so no group
-grants console access transitively either.
+grants console access transitively; the `admin` grant above is a realm role on the
+user and is the only path by which the role reaches anybody.
 
 What `/cluster-admins` grants inside the cluster is decided by RBAC Manager,
 whose templates live in the base repository under

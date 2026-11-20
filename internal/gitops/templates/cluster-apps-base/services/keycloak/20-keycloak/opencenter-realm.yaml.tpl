@@ -528,6 +528,17 @@ spec:
         emailVerified: true
         firstName: Admin
         lastName: User
+        # The realm defines an `admin` realm role whose privileges are its
+        # client-role composites (manage-users, manage-realm, query-realms,
+        # impersonation, ...). Before this grant no user and no group held it --
+        # verified on a live cluster: zero users, zero groups. Granting it to
+        # oc.admin makes it a realm-scoped console administrator, so day-2 realm
+        # operations no longer need the cluster-wide master-realm credential.
+        # The grant is unconditional: it does not depend on a credential being
+        # configured, and no group carries role mappings, so this is the only
+        # path by which the role reaches anybody.
+        realmRoles:
+          - admin
         groups:
           - /cluster-admins
         # The credential is emitted only when secrets.keycloak.realm_admin_password

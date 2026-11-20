@@ -1,8 +1,10 @@
 package gitops
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -169,6 +171,80 @@ func TestRealmAdminRoleHasNoSelfReference(t *testing.T) {
 		"the admin role must not list itself as a composite")
 	require.NotEmpty(t, adminRole.Composites.Client,
 		"the admin role's privileges are its client roles and must survive")
+}
+
+// TestRealmAdminUserHoldsAdminRealmRole pins the realm `admin` role grant. The realm
+// defines that role with its privileges as client-role composites, and until this grant
+// nobody held it (verified on a live cluster: zero users, zero groups), so day-2 realm
+// operations meant handing out the cluster-wide master-realm credential. oc.admin now
+// holds it, which makes it a realm-scoped console administrator. Three facts are
+// asserted together because a change to any one silently changes who administers what:
+// the user holds the role, the role still carries its composites (an empty role is a
+// grant of nothing), and the user keeps the /cluster-admins group that RBAC Manager
+// maps. The grant is on the USER on purpose -- no group declares role mappings, so
+// moving it to /cluster-admins would reach nobody.
+func TestRealmAdminUserHoldsAdminRealmRole(t *testing.T) {
+	// The grant is unconditional: no credential and a configured credential must
+	// render the same roles, because the user exists either way.
+	for _, password := range []string{v2.PlaceholderSecret, "realm-admin-password"} {
+		t.Run(fmt.Sprintf("password_configured=%t", password != v2.PlaceholderSecret), func(t *testing.T) {
+			_, realm, _ := renderRealmOverlay(t, password)
+
+			var doc struct {
+				Spec struct {
+					Realm struct {
+						Users []struct {
+							Username   string   `yaml:"username"`
+							RealmRoles []string `yaml:"realmRoles"`
+							Groups     []string `yaml:"groups"`
+						} `yaml:"users"`
+						Roles struct {
+							Realm []struct {
+								Name       string `yaml:"name"`
+								Composites struct {
+									Client map[string][]string `yaml:"client"`
+								} `yaml:"composites"`
+							} `yaml:"realm"`
+						} `yaml:"roles"`
+					} `yaml:"realm"`
+				} `yaml:"spec"`
+			}
+			require.NoError(t, yaml.Unmarshal([]byte(realm), &doc))
+
+			var adminUser *struct {
+				Username   string   `yaml:"username"`
+				RealmRoles []string `yaml:"realmRoles"`
+				Groups     []string `yaml:"groups"`
+			}
+			granted := 0
+			for i := range doc.Spec.Realm.Users {
+				u := &doc.Spec.Realm.Users[i]
+				if u.Username == "oc.admin" {
+					adminUser = u
+				}
+				if slices.Contains(u.RealmRoles, "admin") {
+					granted++
+				}
+			}
+			require.NotNil(t, adminUser, "realm must still define user oc.admin")
+			require.Contains(t, adminUser.RealmRoles, "admin",
+				"oc.admin must hold the admin realm role so realm administration does not need the master credential")
+			require.Contains(t, adminUser.Groups, "/cluster-admins",
+				"the group RBAC Manager maps is what makes this same user a cluster administrator")
+			require.Equal(t, 1, granted, "only oc.admin may hold the admin realm role")
+
+			var composites map[string][]string
+			for _, r := range doc.Spec.Realm.Roles.Realm {
+				if r.Name == "admin" {
+					composites = r.Composites.Client
+				}
+			}
+			require.NotEmpty(t, composites,
+				"the admin role's privileges are its client-role composites and must survive")
+			require.Contains(t, composites["realm-management"], "manage-realm",
+				"the grant is worthless without the realm-management roles it is granted for")
+		})
+	}
 }
 
 // realmUserBlock returns the YAML of one realm user up to the next sibling entry.

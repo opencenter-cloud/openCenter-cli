@@ -32,7 +32,7 @@ const (
 	kubesprayOutputsFile                 = "kubespray-outputs.json"
 	kubesprayRepositoryURL               = "https://github.com/kubernetes-sigs/kubespray.git"
 	ansibleHardeningRepositoryURL        = "https://opendev.org/openstack/ansible-hardening"
-	ansibleHardeningVersion              = "stable/2025.1"
+	ansibleHardeningVersion              = "stable/2026.02"
 	// The branch exists only as a remote-tracking ref after a plain clone. A bare
 	// name makes `checkout --detach` try to create a local branch, which git
 	// rejects as a conflict with -b.

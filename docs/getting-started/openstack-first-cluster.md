@@ -2,22 +2,22 @@
 id: openstack-first-cluster
 title: "Deploy an OpenStack Cluster: Verified Walkthrough"
 sidebar_label: "Deploy an OpenStack Cluster"
-description: "Step-by-step verified guide to bootstrapping, configuring, and deploying an OpenStack Kubernetes cluster with openCenter CLI v1.0.0-rc08."
+description: "Step-by-step verified guide to bootstrapping, configuring, and deploying an OpenStack Kubernetes cluster with openCenter CLI 1.0.0-rc09."
 doc_type: tutorial
 audience: "platform engineers, operators, openCenter users"
-tags: [openstack, deployment, kubernetes, doritos, tutorial, rc08]
+tags: [openstack, deployment, kubernetes, doritos, tutorial, rc09]
 last_updated: 2026-11-17
 ---
 
 # Deploy an OpenStack Cluster: Verified Walkthrough
 
-**Purpose:** This guided tutorial walks through the complete, verified workflow for configuring, provisioning, and deploying a production-ready Kubernetes cluster on OpenStack using the openCenter CLI, based on the verified deployment of the **doritos** cluster in the **opensnack** organization using **openCenter CLI v1.0.0-rc08** and **Lifecycle Contract v3**.
+**Purpose:** This guided tutorial walks through the complete, verified workflow for configuring, provisioning, and deploying a production-ready Kubernetes cluster on OpenStack using the openCenter CLI, based on the verified deployment of the **doritos** cluster in the **opensnack** organization using **openCenter CLI 1.0.0-rc09** and **Lifecycle Contract v3**.
 
 ---
 
 ## Overview and Architecture
 
-openCenter orchestrates Kubernetes clusters across infrastructure providers through declarative configuration, infrastructure-as-code, and GitOps delivery. This walkthrough targets **openCenter CLI v1.0.0-rc08**, which synchronizes upstream `openCenter-gitops-base` to `2026.03-rc05` and advances to **Lifecycle Contract v3** for automated OpenTofu network output binding into the Cloud Controller Manager (CCM).
+openCenter orchestrates Kubernetes clusters across infrastructure providers through declarative configuration, infrastructure-as-code, and GitOps delivery. This walkthrough targets **openCenter CLI 1.0.0-rc09**, which synchronizes upstream `openCenter-gitops-base` to `2026.03-rc05` and advances to **Lifecycle Contract v3** for automated OpenTofu network output binding into the Cloud Controller Manager (CCM). rc09 changes how Keycloak credentials reach the cluster, and Step 6 and Step 9 reflect that; the network, storage and deployment flow is unchanged from rc08.
 
 ```mermaid
 flowchart TD
@@ -65,7 +65,7 @@ The deployment documented here reflects the real-world cluster configuration for
 
 | Parameter | Value in Verified Deployment | Description |
 |---|---|---|
-| **openCenter Version** | `v1.0.0-rc08` | CLI release candidate with Lifecycle Contract v3 |
+| **openCenter Version** | `1.0.0-rc09` | CLI release candidate with Lifecycle Contract v3 |
 | **Upstream GitOps Base** | `2026.03-rc05` | Pinned OpenTofu and Helm base module tag |
 | **Organization (`ORG`)** | `opensnack` | Multi-tenant namespace within openCenter |
 | **Cluster Name (`CLUSTER`)** | `doritos` | Target cluster identifier |
@@ -82,10 +82,10 @@ The deployment documented here reflects the real-world cluster configuration for
 
 Before beginning, ensure the following requirements are met:
 
-1. **openCenter CLI & Local Plugin (v1.0.0-rc08)**: Installed and available in your `$PATH`. Install via the official curl installer:
+1. **openCenter CLI & Local Plugin (1.0.0-rc09)**: Installed and available in your `$PATH`. Install via the official curl installer:
    ```bash
-   # Install openCenter CLI and local plugin (pinned to v1.0.0-rc08)
-   curl -fsSL https://raw.githubusercontent.com/opencenter-cloud/openCenter-cli/main/scripts/install.sh | bash -s -- --version v1.0.0-rc08
+   # Install openCenter CLI and local plugin (pinned to 1.0.0-rc09)
+   curl -fsSL https://raw.githubusercontent.com/opencenter-cloud/openCenter-cli/main/scripts/install.sh | bash -s -- --version 1.0.0-rc09
 
    # Or install the latest release automatically:
    # curl -fsSL https://raw.githubusercontent.com/opencenter-cloud/openCenter-cli/main/scripts/install.sh | bash
@@ -273,21 +273,47 @@ Next, configure the required administrator password, administrative contact, Git
 
 ### 1. Keycloak Admin Password
 
-Keycloak manages identity and SSO across the cluster. This is the master-realm
-administrator (`oc-admin` by default, overridable with
-`secrets.keycloak.admin_user`): it is what logs into
-`https://auth.<cluster-fqdn>/admin/master/console`. Set a cryptographically secure random password:
+Keycloak manages identity and SSO across the cluster, and from rc09 onward its
+credentials arrive in the cluster as SOPS-encrypted `Secret` manifests instead of
+being inlined into the rendered realm import. Two separate passwords matter here.
+
+**Master-realm administrator** (`secrets.keycloak.admin_password`, user
+`secrets.keycloak.admin_user`, default `oc-admin`): this is what logs into
+`https://auth.<cluster-fqdn>/admin/master/console` -- the Keycloak-wide superuser.
+`cluster init` deliberately leaves it at `CHANGEME`, because it gates
+cluster-wide privileges. Set your own value:
 
 ```bash
 opencenter cluster set $ORG/$CLUSTER \
   "secrets.keycloak.admin_password=$(openssl rand -base64 24)"
 ```
 
-Until you do, the credential Secret is withheld and the operator falls back to
-its own `temp-admin` user with a random password, stored in the
-`keycloak-initial-admin` Secret in the `keycloak` namespace. The operator creates
-the user once and never reads the Secret again, so changing this value after
-deployment does not rotate the live password. See
+From rc09 this field actually configures the CR (`spec.bootstrapAdmin.user.secret`,
+rendered into `services/keycloak/20-keycloak/keycloak-admin-credentials.yaml`).
+Until you set it, the Secret is withheld and the operator falls back to its own
+`temp-admin` user with a random password in the `keycloak-initial-admin` Secret.
+The operator creates the user once and never reads the Secret again, so changing
+this value after deployment does not rotate the live password.
+
+**Realm administrator** (`secrets.keycloak.realm_admin_password`, user `oc.admin`):
+`cluster init` already generated a policy-compliant value for it, so no action is
+needed in this step. That user is the realm-scoped console administrator -- its
+reach stops at the `opencenter` realm -- and it carries the `/cluster-admins`
+group that RBAC Manager maps into Kubernetes authorization. The credential is
+marked `temporary: true`, so Keycloak forces a password change at first login. Two
+things to know about it now:
+
+* Do **not** overwrite it with a generic random token. It is a Keycloak *user*
+  password, so the realm's own policy applies (`length(12) and upperCase(1) and
+  lowerCase(1) and digits(1) and specialChars(1)`), and `openssl rand -base64` or
+  a URL-safe token can produce a value that fails it. `cluster validate` reports
+  such a value at `secrets.keycloak.realm_admin_password`; leaving the generated
+  value in place is the safe choice.
+* Like the master-realm one, it is create-once: the realm import runs with
+  `--override=false` and Keycloak applies a credential only when it creates the
+  user, so re-deploying never resets an existing `oc.admin` password.
+
+See
 [Keycloak → Credentials](../reference/services/keycloak.md#credentials-which-secret-feeds-what).
 
 ### 2. GitOps Authentication Token
@@ -368,7 +394,9 @@ opencenter cluster validate $ORG/$CLUSTER
 Validation verifies:
 - OpenStack Keystone authentication URLs, credentials, and image IDs.
 - S3 endpoints and bucket bindings for all enabled services.
-- Keycloak and GitOps secret parameters (rejecting default placeholders like `CHANGEME`).
+- Keycloak and GitOps secret parameters (rejecting default placeholders like `CHANGEME`,
+  and shape-checking `secrets.keycloak.realm_admin_password` against the realm's own
+  password policy and the characters the realm import cannot substitute).
 - Domain FQDN formatting and cert-manager DNS provider settings.
 
 > [!CAUTION]
@@ -391,9 +419,16 @@ opencenter secrets sync $ORG/$CLUSTER
 ### Understanding Generation and Secret Sync:
 - `cluster generate`: Renders the OpenTofu infrastructure modules (`infrastructure/clusters/doritos/`) and the Flux application overlays (`applications/overlays/doritos/`).
 - `secrets sync`: Inspects every generated service secret, reads the cluster's Age key, and encrypts the secret values in-place into valid SOPS YAML files.
-- **Sanity check**: Confirm that secrets are encrypted and contain `ENC[...]` tokens:
+- **Sanity check**: the dedicated Keycloak credential Secrets must exist before you
+  sync, and the realm manifest must contain no plaintext credential:
   ```bash
-  grep -rn "ENC\[" ~/.config/opencenter/clusters/gitops/$ORG/applications/overlays/$CLUSTER/
+  ls ~/.config/opencenter/clusters/gitops/$ORG/applications/overlays/$CLUSTER/services/keycloak/20-keycloak/
+  # expect keycloak-admin-credentials.yaml, keycloak-realm-admin-credentials.yaml and
+  # keycloak-realm-client-secrets.yaml
+
+  grep -c "OC_ADMIN_PASSWORD" \
+    ~/.config/opencenter/clusters/gitops/$ORG/applications/overlays/$CLUSTER/services/keycloak/20-keycloak/opencenter-realm.yaml
+  # non-zero: the realm references the credential by placeholder, not by value
   ```
 
 ---
@@ -550,7 +585,7 @@ For rapid automation or repeatability, here is the consolidated execution script
 set -euo pipefail
 
 # 0. Install openCenter CLI & plugin (if not already installed)
-# curl -fsSL https://raw.githubusercontent.com/opencenter-cloud/openCenter-cli/main/scripts/install.sh | bash -s -- --version v1.0.0-rc08
+# curl -fsSL https://raw.githubusercontent.com/opencenter-cloud/openCenter-cli/main/scripts/install.sh | bash -s -- --version 1.0.0-rc09
 
 # 1. Environment Variables
 export ORG=opensnack
@@ -630,7 +665,7 @@ echo "export KUBECONFIG=\$HOME/.config/opencenter/clusters/secrets/$ORG/$CLUSTER
 
 ## Related Documentation
 
-- [openCenter CLI v1.0.0-rc08 Release Notes](../release/1.0.0-rc08.md)
+- [openCenter CLI 1.0.0-rc09 Release Notes](../release/1.0.0-rc09.md)
 - [Production OpenStack Deployment Runbook](../operations/openstack-production-deployment.md)
 - [cert-manager Service Reference](../reference/services/cert-manager.md)
 - [GitOps Configuration Reference](../reference/gitops-configuration.md)

@@ -189,7 +189,10 @@ func (p *openstackBootstrapProvider) BuildSteps(cfg *v2.Config, clusterPaths *pa
 		if kubeLifecycle.osHardening {
 			prepareCommands = append(prepareCommands,
 				commandPlan("git", "clone", ansibleHardeningRepositoryURL, filepath.Join(kubeLifecycle.inventoryPath, "roles", "ansible-hardening")),
-				commandPlan("git", "-C", filepath.Join(kubeLifecycle.inventoryPath, "roles", "ansible-hardening"), "checkout", "--detach", ansibleHardeningRef),
+				commandPlan("git", "-C", filepath.Join(kubeLifecycle.inventoryPath, "roles", "ansible-hardening"), "fetch", "--depth", "1", "origin", ansibleHardeningRefspec),
+				// The real prepare step resolves this ref to a commit and checks that
+				// out: `checkout --detach` reads a slash-bearing name as a pathspec.
+				commandPlan("git", "-C", filepath.Join(kubeLifecycle.inventoryPath, "roles", "ansible-hardening"), "checkout", "--detach", ansibleHardeningRefspec),
 			)
 			prepareWrites = append(prepareWrites,
 				filepath.Join(kubeLifecycle.inventoryPath, "roles", "ansible-hardening"),

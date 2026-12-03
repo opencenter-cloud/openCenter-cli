@@ -436,8 +436,26 @@ func TestKubesprayOSHardeningStagesPinnedRoleAndExistingPlaybookSemantics(t *tes
 	for _, call := range runner.calls {
 		joined += call.name + " " + strings.Join(call.args, " ") + "\n"
 	}
-	if !strings.Contains(joined, "git clone "+ansibleHardeningRepositoryURL) || !strings.Contains(joined, "git -C "+filepath.Join(stateDir, "inventory", "roles", "ansible-hardening")+" checkout --detach "+ansibleHardeningRef) {
-		t.Fatalf("missing pinned ansible-hardening preparation commands:\n%s", joined)
+	wantRolePath := filepath.Join(stateDir, "inventory", "roles", "ansible-hardening")
+	for _, want := range []string{
+		"git clone " + ansibleHardeningRepositoryURL + " " + wantRolePath,
+		"git -C " + wantRolePath + " fetch --depth 1 origin " + ansibleHardeningRefspec,
+		"git -C " + wantRolePath + " rev-parse " + ansibleHardeningRef,
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing pinned ansible-hardening preparation command %q in:\n%s", want, joined)
+		}
+	}
+	// The checkout must target a commit id, never the origin/<branch> name: git
+	// reads a slash-bearing argument to `checkout --detach` as a pathspec and
+	// fails with "--detach does not take a path argument".
+	for _, call := range runner.calls {
+		if call.name == "git" && len(call.args) >= 4 && call.args[2] == "checkout" {
+			target := call.args[len(call.args)-1]
+			if strings.Contains(target, "/") {
+				t.Fatalf("detached checkout targeted %q, want a resolved commit id", target)
+			}
+		}
 	}
 	if got := runner.calls[len(runner.calls)-1].name; got != "git" {
 		t.Fatalf("last preparation command = %q, want git checkout", got)

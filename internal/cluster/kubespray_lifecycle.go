@@ -32,12 +32,34 @@ const (
 	kubesprayOutputsFile                 = "kubespray-outputs.json"
 	kubesprayRepositoryURL               = "https://github.com/kubernetes-sigs/kubespray.git"
 	ansibleHardeningRepositoryURL        = "https://opendev.org/openstack/ansible-hardening"
-	ansibleHardeningVersion              = "stable/2026.02"
+	// ansibleHardeningVersion is the pinned upstream branch. Upstream only ever
+	// branches `stable/<YY>.<M>` with a single-digit month (stable/2026.1,
+	// stable/2025.2); there is no stable/2026.02.
+	ansibleHardeningVersion = "stable/2026.1"
 	// The branch exists only as a remote-tracking ref after a plain clone. A bare
 	// name makes `checkout --detach` try to create a local branch, which git
 	// rejects as a conflict with -b.
 	ansibleHardeningRef = "origin/" + ansibleHardeningVersion
+	// Explicit refspec for the fetch that makes ansibleHardeningRef exist: the
+	// working copy may be a shallow single-branch clone, whose configured refspec
+	// only covers the branch it was cloned with.
+	ansibleHardeningRefspec = "+refs/heads/" + ansibleHardeningVersion + ":refs/remotes/origin/" + ansibleHardeningVersion
 )
+
+// fetchAnsibleHardeningRef fetches the pinned ansible-hardening branch into its
+// remote-tracking ref and returns the commit it resolves to, so callers can check
+// that commit out detached. Checking the ref name out directly is what fails: git
+// reads a slash-bearing argument to `checkout --detach` as a pathspec.
+func fetchAnsibleHardeningRef(ctx context.Context, runner lifecycleCommandRunner, workDir, rolePath string) (string, error) {
+	if _, err := runner.Run(ctx, workDir, nil, "git", "-C", rolePath, "fetch", "--depth", "1", "origin", ansibleHardeningRefspec); err != nil {
+		return "", fmt.Errorf("fetch ansible-hardening %s: %w", ansibleHardeningVersion, err)
+	}
+	commit, err := runner.Run(ctx, workDir, nil, "git", "-C", rolePath, "rev-parse", ansibleHardeningRef)
+	if err != nil {
+		return "", fmt.Errorf("resolve ansible-hardening %s: %w", ansibleHardeningVersion, err)
+	}
+	return strings.TrimSpace(string(commit)), nil
+}
 
 type kubesprayLifecycleOutputs struct {
 	InventoryPath   string `json:"inventory_path"`
@@ -323,7 +345,11 @@ func (l *kubesprayLifecycle) prepareOSHardeningContext(ctx context.Context) erro
 	} else if !info.IsDir() {
 		return fmt.Errorf("ansible-hardening role path %s is not a directory", rolePath)
 	}
-	if _, err := l.runner.Run(ctx, l.stateDir, nil, "git", "-C", rolePath, "checkout", "--detach", ansibleHardeningRef); err != nil {
+	commit, err := fetchAnsibleHardeningRef(ctx, l.runner, l.stateDir, rolePath)
+	if err != nil {
+		return err
+	}
+	if _, err := l.runner.Run(ctx, l.stateDir, nil, "git", "-C", rolePath, "checkout", "--detach", commit); err != nil {
 		return fmt.Errorf("checkout ansible-hardening %s: %w", ansibleHardeningVersion, err)
 	}
 	return nil

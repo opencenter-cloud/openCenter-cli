@@ -21,9 +21,9 @@ installation guide: to install or pin a specific version, use
 ## Current release
 
 The repository's `VERSION` file reads `1.0.0`. The highest published tag is
-`1.0.0-rc08`; the newest release note in this tree is
-[1.0.0-rc09](1.0.0-rc09.md), pending its tag. Treat rc09 as the current
-pre-release of 1.0.0.
+`1.0.0-rc09`, tagged 2026-12-03, and
+[1.0.0-rc09](1.0.0-rc09.md) is the current release note. Treat rc09 as the
+current pre-release of 1.0.0.
 
 ## Release notes
 

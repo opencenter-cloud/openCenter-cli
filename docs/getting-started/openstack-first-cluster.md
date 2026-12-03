@@ -6,7 +6,7 @@ description: "Step-by-step verified guide to bootstrapping, configuring, and dep
 doc_type: tutorial
 audience: "platform engineers, operators, openCenter users"
 tags: [openstack, deployment, kubernetes, doritos, tutorial, rc09]
-last_updated: 2026-11-17
+last_updated: 2026-12-03
 ---
 
 # Deploy an OpenStack Cluster: Verified Walkthrough

@@ -6,6 +6,6 @@ metadata:
   namespace: keycloak
 type: Opaque
 stringData:
-  username: {{ .Secrets.Keycloak.AdminUser | default "oc-admin" | quote }}
+  username: {{ .Secrets.Keycloak.AdminUser | default "admin" | quote }}
   password: {{ .Secrets.Keycloak.AdminPassword | quote }}
 {{- end }}

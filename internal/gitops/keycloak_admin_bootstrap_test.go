@@ -85,7 +85,7 @@ func TestKeycloakAdminBootstrapSecretOnlyWhenConfigured(t *testing.T) {
 		require.Contains(t, secret, "kind: Secret")
 		require.Contains(t, secret, "name: keycloak-admin-credentials")
 		require.Contains(t, secret, "namespace: keycloak")
-		require.Contains(t, secret, `username: "oc-admin"`, "the config default is the master-realm login")
+		require.Contains(t, secret, `username: "admin"`, "the config default is the master-realm login")
 		require.Contains(t, secret, `password: "s3cr3t-admin-password"`)
 
 		// bootstrapAdmin.user.secret is a bare Secret NAME; the operator resolves

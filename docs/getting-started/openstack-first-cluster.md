@@ -278,7 +278,7 @@ credentials arrive in the cluster as SOPS-encrypted `Secret` manifests instead o
 being inlined into the rendered realm import. Two separate passwords matter here.
 
 **Master-realm administrator** (`secrets.keycloak.admin_password`, user
-`secrets.keycloak.admin_user`, default `oc-admin`): this is what logs into
+`secrets.keycloak.admin_user`, default `admin`): this is what logs into
 `https://auth.<cluster-fqdn>/admin/master/console` -- the Keycloak-wide superuser.
 `cluster init` deliberately leaves it at `CHANGEME`, because it gates
 cluster-wide privileges. Set your own value:

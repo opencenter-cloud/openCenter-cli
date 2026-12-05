@@ -1,3 +1,10 @@
+{{- $kc := index .OpenCenter.Services "keycloak" -}}
+{{- $realmAdminEmail := printf "admin@%s" .OpenCenter.Cluster.ClusterFQDN -}}
+{{- if $kc -}}
+  {{- with $kc.RealmAdminEmail -}}
+    {{- $realmAdminEmail = . -}}
+  {{- end -}}
+{{- end -}}
 {{- $kps := index .OpenCenter.Services "kube-prometheus-stack" -}}
 {{- $grafanaHost := printf "grafana.%s" .OpenCenter.Cluster.ClusterFQDN -}}
 {{- if $kps -}}
@@ -538,7 +545,7 @@ spec:
           - /read-only
       - username: oc.admin
         enabled: true
-        email: mpk-support@rackspace.com
+        email: {{ $realmAdminEmail }}
         emailVerified: true
         firstName: Admin
         lastName: User

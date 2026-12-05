@@ -55,7 +55,7 @@ const (
 	// defaultKeycloakAdminUser is the master-realm login when
 	// secrets.keycloak.admin_user is unset. It matches the config default and the
 	// template's `default`, so the three cannot drift apart silently.
-	defaultKeycloakAdminUser = "oc-admin"
+	defaultKeycloakAdminUser = "admin"
 )
 
 type Owner struct {

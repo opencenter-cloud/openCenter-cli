@@ -187,7 +187,7 @@ func TestPlanIncludesKeycloakAdminSecret(t *testing.T) {
 	require.True(t, ok, "keycloak master-realm credential must be sync-owned")
 	require.Equal(t, "keycloak/20-keycloak", admin.TargetService,
 		"a dedicated Secret's target is the layer that renders it")
-	require.Equal(t, map[string]interface{}{"username": "oc-admin", "password": "master-pass"}, admin.Payload,
+	require.Equal(t, map[string]interface{}{"username": "admin", "password": "master-pass"}, admin.Payload,
 		"the CR references both keys by name")
 
 	// The CR patch resolves the Secret by name, so the filename is the contract
@@ -206,7 +206,7 @@ func TestDedicatedKeycloakAdminSecretDefaultsUser(t *testing.T) {
 	cfg.Secrets.Keycloak.AdminUser = ""
 	byPath := artifactPaths(mustPlan(t, cfg))
 	admin := byPath[keycloakAdminSecretPath()]
-	require.Equal(t, "oc-admin", admin.Payload["username"])
+	require.Equal(t, "admin", admin.Payload["username"])
 }
 
 // A dedicated Secret is not a service target: services/oidc-security-policies is

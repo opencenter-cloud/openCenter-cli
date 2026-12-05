@@ -124,7 +124,7 @@ opencenter cluster validate local/dev     # expect: passed, 0 failed
 ```
 
 `secrets.keycloak.admin_password` is the Keycloak **master-realm** administrator
-(`oc-admin` by default, overridable with `secrets.keycloak.admin_user`). It is
+(`admin` by default, overridable with `secrets.keycloak.admin_user`). It is
 rendered into a SOPS-encrypted Secret and read by the Keycloak operator through
 `spec.bootstrapAdmin.user.secret`, so it is what logs into
 `https://auth.<cluster-fqdn>/admin/master/console`. While it is still `CHANGEME`

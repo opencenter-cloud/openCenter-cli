@@ -111,6 +111,10 @@ func TestKeycloakRealmAdminCredentialOnlyWhenConfigured(t *testing.T) {
 			"the operator must still force a first-login change")
 		require.NotContains(t, user, "realm-admin-password",
 			"the realm manifest must never hold the credential itself")
+		// oc.admin's email defaults to admin@<cluster FQDN>; the old hardcoded
+		// vendor address must never come back.
+		require.Contains(t, user, "email: admin@"+cfg.OpenCenter.Cluster.ClusterFQDN)
+		require.NotContains(t, user, "mpk-support@rackspace.com")
 
 		kustomization := mustReadFile(t, filepath.Join(repo, "applications", "overlays", cfg.ClusterName(),
 			"services", "keycloak", "20-keycloak", "kustomization.yaml"))

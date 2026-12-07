@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-11-20
+last_updated: 2026-12-07
 id: service-keycloak
 title: "Keycloak"
 sidebar_label: Keycloak

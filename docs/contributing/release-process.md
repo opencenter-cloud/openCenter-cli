@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-11-05
+last_updated: 2026-12-06
 id: release-process
 title: "Release Process and Codebase Touchpoints Guide"
 sidebar_label: Release Process
@@ -24,15 +24,15 @@ However, preparing a release—whether a release candidate (RC) or a general ava
 OpenCenter deployments depend on two coordinated layers:
 
 1. **`openCenter-gitops-base`**: The upstream repository housing Infrastructure-as-Code (IaC) OpenTofu/Terraform modules, Helm charts, Flux CD Kustomizations, and platform catalog definitions. Pinned using calendar tags (such as `2026.03-rc05` or `2026.03`).
-2. **`openCenter-cli`**: The operator tooling that renders cluster blueprints, manages secrets, validates configurations, drives OpenTofu provisioning, and deploys Kubernetes clusters. Versioned using semantic tags (such as `v1.0.0-rc06` or `v1.0.0`).
+2. **`openCenter-cli`**: The operator tooling that renders cluster blueprints, manages secrets, validates configurations, drives OpenTofu provisioning, and deploys Kubernetes clusters. Versioned using semantic tags, **bare and unprefixed** (such as `1.0.0-rc09` or `1.0.0`). Published tags carry no `v`; verify with `git tag --sort=-creatordate | head` before naming one.
 
 ### Release Types
 
 | Release Type | Git Tag Format | Purpose | Upstream Base Requirement |
 | :--- | :--- | :--- | :--- |
-| **Main / GA Release** | `vX.Y.Z` (e.g. `v1.0.0`) | Production-ready stable release. | Must pin a stable, immutable GA tag in `openCenter-gitops-base` (e.g. `2026.03`). |
-| **Release Candidate (RC)** | `vX.Y.Z-rcNN` (e.g. `v1.0.0-rc07`) | Pre-release build for multi-platform integration testing and staging validation. | Pins the corresponding RC tag in `openCenter-gitops-base` (e.g. `2026.03-rc05`). |
-| **Hotfix Release** | `vX.Y.Z` (e.g. `v1.0.1`) | Urgent bug or security fix branched from the prior stable release tag. | Keeps current stable base pin unless the fix requires an upstream patch release. |
+| **Main / GA Release** | `X.Y.Z` (e.g. `1.0.0`) | Production-ready stable release. | Must pin a stable, immutable GA tag in `openCenter-gitops-base` (e.g. `2026.03`). |
+| **Release Candidate (RC)** | `X.Y.Z-rcNN` (e.g. `1.0.0-rc09`) | Pre-release build for multi-platform integration testing and staging validation. | Pins the corresponding RC tag in `openCenter-gitops-base` (e.g. `2026.03-rc05`). |
+| **Hotfix Release** | `X.Y.Z` (e.g. `1.0.1`) | Urgent bug or security fix branched from the prior stable release tag. | Keeps current stable base pin unless the fix requires an upstream patch release. |
 
 ### Lifecycle Contract Versions
 
@@ -63,7 +63,7 @@ When cutting any release or bumping the upstream `openCenter-gitops-base` depend
 | **Tests** | `internal/gitops/terraform_calico_source_test.go` | `defaultGitBaseRepoTag`, `kubesprayModuleTag` | Verifies rendered Terraform template module source URLs. |
 | **Tests** | `internal/gitops/kubespray_contract2_source_test.go` | `expected` source URL assertion | Verifies Kubespray source rendering for contract compliance. |
 | **Tests** | `internal/config/v2/kubespray_contract2_backfill_test.go` | Stale pin test fixtures, `TestValidateGenerationWarnsOnContract3Gap` | Verifies backfill and gap detection. |
-| **CLI Version** | `VERSION` | Version string (e.g. `1.0.0`) | Informational only. The released version comes from the **git tag**: `release.yml` derives it from `github.ref_name` and `.mise.toml` from `GIT_TAG`, both injected via `-ldflags -X main.version`. Nothing reads this file, so it can and does disagree with the tag (`VERSION` says `1.0.0`; the newest tag is `1.0.0-rc07`). Update it for consistency, but the tag is what ships. |
+| **CLI Version** | `VERSION` | Version string (e.g. `1.0.0`) | Informational only. The released version comes from the **git tag**: `release.yml` derives it from `github.ref_name` and `.mise.toml` from `GIT_TAG`, both injected via `-ldflags -X main.version`. Nothing reads this file, so it can and does disagree with the tag (`VERSION` says `1.0.0`; the newest tag is `1.0.0-rc09`). Update it for consistency, but the tag is what ships. |
 | **JSON Schemas** | `schema/opencenter-v2.schema.json` | Generated schema files | Run `mise run schema-v2` if any config structs changed. |
 | **CLI Docs** | `docs/reference/opencenter/` | Auto-generated Cobra documentation | Run `mise run docs-gen` to sync CLI flags and command descriptions. |
 | **Workflow Docs**| `docs/concepts/gitops-workflow.md`, `docs/operations/openstack-production-deployment.md` | Base repo tag and contract descriptions in markdown snippets | Guides and examples referencing default tags. |
@@ -205,15 +205,15 @@ mise run test-diff
 Test the multi-architecture compilation locally without publishing:
 
 ```bash
-mise run release v1.0.0-rc07
+mise run release 1.0.0-rc09
 ```
 
 This compiles:
-* `bin/release/opencenter-1.0.0-rc07-linux-amd64`
-* `bin/release/opencenter-1.0.0-rc07-linux-arm64`
-* `bin/release/opencenter-1.0.0-rc07-darwin-amd64`
-* `bin/release/opencenter-1.0.0-rc07-darwin-arm64`
-* Generates draft release notes in `bin/release/RELEASE_NOTES_1.0.0-rc07.md`.
+* `bin/release/opencenter-1.0.0-rc09-linux-amd64`
+* `bin/release/opencenter-1.0.0-rc09-linux-arm64`
+* `bin/release/opencenter-1.0.0-rc09-darwin-amd64`
+* `bin/release/opencenter-1.0.0-rc09-darwin-arm64`
+* Generates draft release notes in `bin/release/RELEASE_NOTES_1.0.0-rc09.md`.
 
 ---
 
@@ -225,20 +225,24 @@ This compiles:
 git checkout main
 git pull origin main
 git add -A
-git commit -m "chore(release): prepare 1.0.0-rc07 and bump gitops-base to 2026.03-rc05"
+git commit -m "chore(release): prepare 1.0.0-rc09 and bump gitops-base to 2026.03-rc05"
 git push origin main
 ```
 
 ### Step 2: Create and Push Annotated Tag
 
-The release workflow is triggered exclusively by pushing a tag matching `v*`:
+The release workflow triggers on a tag matching `v*` **or** `[0-9]*`. Published
+tags here are bare, so tag bare: a `v`-prefixed tag still fires the workflow, but
+`gh release create "${GITHUB_REF_NAME}"` runs off the pushed tag and would publish
+a `v`-prefixed release carrying unprefixed asset names. Verify with
+`gh release list --limit 3` right after pushing.
 
 ```bash
 # Create annotated tag
-git tag -a v1.0.0-rc07 -m "Release 1.0.0-rc07"
+git tag -a 1.0.0-rc09 -m "Release 1.0.0-rc09"
 
 # Push tag to GitHub
-git push origin v1.0.0-rc07
+git push origin 1.0.0-rc09
 ```
 
 ### Step 3: Monitor GitHub Actions
@@ -283,7 +287,7 @@ Ensure the release page includes all 18 expected assets:
 For release candidates, verify or set the pre-release status:
 
 ```bash
-gh release edit v1.0.0-rc07 --prerelease
+gh release edit 1.0.0-rc09 --prerelease
 ```
 
 ### 3. Spot-Check Binary Execution
@@ -291,7 +295,7 @@ gh release edit v1.0.0-rc07 --prerelease
 Download and test the binary on your platform:
 
 ```bash
-curl -L https://github.com/opencenter-cloud/openCenter-cli/releases/download/v1.0.0-rc07/opencenter-1.0.0-rc07-linux-amd64 -o /tmp/opencenter-test
+curl -L https://github.com/opencenter-cloud/openCenter-cli/releases/download/1.0.0-rc09/opencenter-1.0.0-rc09-linux-amd64 -o /tmp/opencenter-test
 chmod +x /tmp/opencenter-test
 /tmp/opencenter-test version
 ```
@@ -302,10 +306,10 @@ Verify version output matches the release tag and Git commit.
 
 ```bash
 cosign verify-blob \
-  --bundle opencenter-1.0.0-rc07-linux-amd64.bundle \
+  --bundle opencenter-1.0.0-rc09-linux-amd64.bundle \
   --certificate-identity-regexp 'https://github.com/opencenter-cloud/openCenter-cli/' \
   --certificate-oidc-issuer-regexp 'https://token.actions.githubusercontent.com' \
-  opencenter-1.0.0-rc07-linux-amd64
+  opencenter-1.0.0-rc09-linux-amd64
 ```
 
 ---
@@ -319,7 +323,7 @@ Never delete or overwrite published release tags. Once artifacts have been downl
 If a critical flaw is discovered in a release:
 1. Mark the GitHub Release as a pre-release with an advisory note directing users to the previous stable version:
    ```bash
-   gh release edit v1.0.0 --prerelease --notes "DEPRECATED: Do not use due to issue #XYZ. Please use v0.9.9."
+   gh release edit 1.0.0 --prerelease --notes "DEPRECATED: Do not use due to issue #XYZ. Please use 0.9.9."
    ```
 2. Prepare an immediate patch or hotfix release.
 
@@ -327,7 +331,7 @@ If a critical flaw is discovered in a release:
 
 ```bash
 # Branch from the affected release tag
-git checkout -b hotfix/1.0.1 v1.0.0
+git checkout -b hotfix/1.0.1 1.0.0
 
 # Apply fix and verify tests
 # ...
@@ -339,6 +343,6 @@ git merge hotfix/1.0.1
 git push origin main
 
 # Tag and push the new patch release
-git tag -a v1.0.1 -m "Release 1.0.1"
-git push origin v1.0.1
+git tag -a 1.0.1 -m "Release 1.0.1"
+git push origin 1.0.1
 ```

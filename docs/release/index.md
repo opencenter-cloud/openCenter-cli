@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-12-03
+last_updated: 2026-12-06
 id: release-index
 title: "Release Notes Index"
 sidebar_label: Release Notes
@@ -42,7 +42,7 @@ Newest first. Each page lists features, fixes, migrations, and improvements.
 | [1.0.0-rc01](1.0.0-rc01.md) | 2026-11-02 | First 1.0.0 release candidate | Initial adoption |
 
 The dates above are the release-note page dates. For the authoritative tag date,
-use `git log -1 --format=%ci 1.0.0-rc07` or the GitHub release entry at
+use `git log -1 --format=%ci 1.0.0-rc09` or the GitHub release entry at
 <https://github.com/opencenter-cloud/opencenter-cli/releases>.
 
 ## Behaviour changes that outlive one release

@@ -52,7 +52,7 @@ TAMPERED_PLUGIN = b"#!/bin/sh\necho evil\n"
 
 def release_assets(version: str) -> tuple[str, str]:
     """The CLI and plugin asset names the installer asks *version* for."""
-    number = version.removeprefix("v")
+    number = version[1:] if version.startswith("v") else version
     return (
         f"opencenter-{number}-{OS}-{ARCH}",
         f"opencenter-local-{number}-{OS}-{ARCH}",
@@ -124,7 +124,8 @@ class _Server:
     @property
     def base_url(self) -> str:
         host, port = self.httpd.server_address[:2]
-        return f"http://{host}:{port}/repo/releases/download/v{self.version.removeprefix('v')}"
+        number = self.version[1:] if self.version.startswith("v") else self.version
+        return f"http://{host}:{port}/repo/releases/download/v{number}"
 
 
 def _isolated_env(root: Path) -> dict[str, str]:

@@ -1,4 +1,4 @@
-<!-- last_updated: 2026-12-06 -->
+<!-- last_updated: 2026-12-07 -->
 
 # openCenter CLI
 
@@ -25,10 +25,10 @@ Install the latest release of `opencenter` and the bundled `opencenter-local` pl
 curl -fsSL https://raw.githubusercontent.com/opencenter-cloud/openCenter-cli/main/scripts/install.sh | bash
 ```
 
-To install or pin a specific release (such as `1.0.0-rc09`):
+To install or pin a specific release (such as `1.0.0-rc11`):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/opencenter-cloud/openCenter-cli/main/scripts/install.sh | bash -s -- --version 1.0.0-rc09
+curl -fsSL https://raw.githubusercontent.com/opencenter-cloud/openCenter-cli/main/scripts/install.sh | bash -s -- --version 1.0.0-rc11
 ```
 
 ### Install from repository checkout
@@ -43,7 +43,7 @@ Common installer options and examples:
 
 ```bash
 # Pin a specific release version
-./scripts/install.sh --version 1.0.0-rc09
+./scripts/install.sh --version 1.0.0-rc11
 
 # Preview planned actions without downloading or installing
 ./scripts/install.sh --dry-run
@@ -106,7 +106,7 @@ reported together so they can be installed before retrying the deployment.
 
 - [Documentation index](docs/index.md) — reader-facing source index.
 - [Deploy an OpenStack Cluster](docs/getting-started/openstack-first-cluster.md) — verified end-to-end OpenStack walkthrough.
-- [Release Notes (1.0.0-rc09)](docs/release/1.0.0-rc09.md) — latest release candidate notes and changelog.
+- [Release Notes (1.0.0-rc11)](docs/release/1.0.0-rc11.md) — latest release candidate notes and changelog.
 - [Install the CLI](docs/reference/installation.md) — installer options,
   environment variables, and checksum provenance.
 - [CLI command reference](docs/reference/cli-commands.md) — command groups,

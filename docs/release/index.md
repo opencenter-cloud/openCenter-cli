@@ -21,11 +21,10 @@ installation guide: to install or pin a specific version, use
 ## Current release
 
 The repository's `VERSION` file reads `1.0.0`. The highest published tag is
-`1.0.0-rc10`, tagged 2026-12-07; the newest release note in this tree is
-[1.0.0-rc11](1.0.0-rc11.md), pending its tag. Treat rc10 as the current
-published pre-release of 1.0.0 and rc11 as the next one. Note that rc10 was
-tagged **without** the baremetal CCM credential-gate fix described in the rc11
-notes: baremetal operators should skip rc10.
+`1.0.0-rc11`, tagged 2026-12-07. Treat rc11 as the current published
+pre-release of 1.0.0. Note that rc10 was tagged **without** the baremetal CCM
+credential-gate fix described in the rc11 notes: baremetal operators should
+skip rc10.
 
 ## Release notes
 

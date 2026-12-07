@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-12-06
+last_updated: 2026-12-07
 id: release-index
 title: "Release Notes Index"
 sidebar_label: Release Notes
@@ -21,9 +21,9 @@ installation guide: to install or pin a specific version, use
 ## Current release
 
 The repository's `VERSION` file reads `1.0.0`. The highest published tag is
-`1.0.0-rc09`, tagged 2026-12-03, and
-[1.0.0-rc09](1.0.0-rc09.md) is the current release note. Treat rc09 as the
-current pre-release of 1.0.0.
+`1.0.0-rc09`, tagged 2026-12-03; the newest release note in this tree is
+[1.0.0-rc10](1.0.0-rc10.md), pending its tag. Treat rc09 as the current
+published pre-release of 1.0.0 and rc10 as the next one.
 
 ## Release notes
 
@@ -31,6 +31,7 @@ Newest first. Each page lists features, fixes, migrations, and improvements.
 
 | Release | Date | Headline | Upgrade action |
 | --- | --- | --- | --- |
+| [1.0.0-rc10](1.0.0-rc10.md) | 2026-12-07 | Master-realm admin default renamed `oc-admin` → `admin`, `oc.admin` email derived from the cluster FQDN via `realm_admin_email`, magnum added to the provider-availability message, help text corrected to the `blueprints/` config path, installer fallback moved to 1.0.0-rc09, create-once Keycloak identity repair runbook | Re-deploy; clusters that left `admin_user` unset now render `admin`, and existing master-realm users and realms are **not** renamed or re-emailed -- that requires the documented manual runbook |
 | [1.0.0-rc09](1.0.0-rc09.md) | 2026-12-03 | Keycloak credentials moved from the rendered realm manifest into SOPS-encrypted Secrets, `secrets.keycloak.admin_password` wired to the Keycloak CR, policy-compliant realm admin password generated at init, `oc.admin` granted the realm `admin` role, dangling realm client scopes fixed, `secrets sync` symlink fix on macOS, Go 1.27.4 | Re-deploy; run `secrets sync --force` once to adopt the new dedicated Keycloak Secret paths, and note that existing realms are not retroactively updated -- the `oc.admin` credential and role grant land only on a fresh import |
 | [1.0.0-rc08](1.0.0-rc08.md) | 2026-11-05 | `cluster reconcile` Day-2 convergence workflow, verified `scripts/install.sh` installer, Headlamp branding plugin, CCM LB naming/subnet/upgrade-stall fixes, Go 1.27.3 | Re-deploy; building from source now requires Go 1.27.3, and re-run `cluster generate` so CCM override values pick up cluster name and `subnet-id` |
 | [1.0.0-rc07](1.0.0-rc07.md) | 2026-11-02 | Lifecycle contract v3, automatic OpenTofu network output binding, OpenStack Magnum managed provider, cert-manager Cloudflare DNS automation | Re-deploy; review the Magnum provider and network-binding sections before upgrading a production cluster |

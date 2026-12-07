@@ -24,7 +24,7 @@ jobs:
         # onto PATH so the language:system pre-commit hooks (vale prose lint,
         # frontmatter/doc-policy scripts) resolve the same binaries used
         # locally. Mirrors the mise setup in docs-p0.yml.
-        uses: jdx/mise-action@v2
+        uses: jdx/mise-action@v5
         with:
           version: 2026.9.18
           install: true

@@ -6,7 +6,7 @@ description: Configure pre-provisioned VMware nodes in an openCenter cluster fil
 doc_type: tutorial
 audience: openCenter users
 tags: [vmware, configuration]
-last_updated: 2026-09-26
+last_updated: 2026-12-06
 ---
 # Configure VMware nodes
 
@@ -66,8 +66,8 @@ opencenter cluster deploy my-org/vm-demo
 ```
 
 Use `--validation online` only when the provider/Git checks are available.
-Deployment accepts `--kubeconfig`, `--log`, `--step`, `--from-step`, and
-`--restart`.
+Deployment accepts `--kubeconfig`, `--log`, `--step`, `--from-step`, `--restart`,
+`--break-lock`, and `--debug`.
 
 ## Evidence
 

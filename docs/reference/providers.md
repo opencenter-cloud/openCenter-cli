@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-09-26
+last_updated: 2026-12-06
 id: providers-reference
 title: "Infrastructure Providers Reference"
 sidebar_label: Infrastructure Providers Reference
@@ -19,7 +19,7 @@ tags: [providers, openstack, magnum, vmware, kind, baremetal]
 | OpenStack | Lifecycle implemented | Shared OpenTofu bootstrap; Kubespray is invoked by the generated infrastructure module | `kubespray` and `kamaji` are accepted when compatible | Detect plus limited reconciliation |
 | Magnum | Lifecycle implemented | Direct Magnum API create, kubeconfig export, and delete | The deployment validator does not list Magnum as Kamaji-compatible | None |
 | VMware | Lifecycle implemented | Shared OpenTofu bootstrap with VMware-specific inputs | `kubespray` and `kamaji` are accepted when compatible | Detect only |
-| Kind | Lifecycle implemented for local use | Kind and kubectl lifecycle provider | `kubespray` is accepted; the live lifecycle is the dedicated Kind path | None |
+| Kind | Lifecycle implemented for local use | Kind and kubectl lifecycle provider; destroy runs through `kindprovider.DeleteCluster` in `cluster destroy`, not `DestroyService` | `kubespray` is accepted (the Kubespray validator accepts every provider); the live lifecycle is the dedicated Kind path | None |
 | Baremetal | Lifecycle implemented | Shared infrastructure bootstrap using pre-provisioned nodes | `kubespray` only; Kamaji is rejected | None |
 | AWS, GCP, Azure | Schema/config support only | CLI availability gate rejects these as planned providers | Deployment validators contain compatibility rules, but that does not make the provider available | None |
 

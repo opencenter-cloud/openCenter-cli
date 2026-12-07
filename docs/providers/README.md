@@ -6,7 +6,7 @@ description: Reference the infrastructure provider types and common lifecycle wo
 doc_type: reference
 audience: openCenter users
 tags: [providers, reference]
-last_updated: 2026-11-02
+last_updated: 2026-12-06
 ---
 # Infrastructure providers
 
@@ -39,8 +39,8 @@ opencenter cluster deploy ORG/CLUSTER
 
 Use the guided configuration workflow where supported. Use
 `cluster validate --validation online` only when provider and Git remote checks
-are intended. `cluster generate` and `cluster deploy` reject providers that the
-availability gate marks unavailable.
+are intended. `cluster init`, `cluster generate`, and `cluster deploy` reject
+providers that the availability gate marks unavailable.
 
 ## Provider-specific pages
 

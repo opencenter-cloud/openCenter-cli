@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-09-25
+last_updated: 2026-12-06
 id: cli-commands
 title: "CLI Commands Reference"
 sidebar_label: CLI Commands Reference
@@ -24,7 +24,8 @@ mise run docs-gen
 
 * [`opencenter`](opencenter/opencenter.md) — root command and global flags.
 * [`cluster`](opencenter/opencenter_cluster.md) — cluster configuration,
-  lifecycle, deployment, services, providers, backups, and drift.
+  lifecycle, deployment, reconciliation, services, worker pools, providers,
+  backups, drift, observation, locks, and import.
 * [`secrets`](opencenter/opencenter_secrets.md) — secret storage, validation,
   synchronization, and key operations.
 * [`settings`](opencenter/opencenter_settings.md) — CLI settings and editor

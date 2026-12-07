@@ -6,7 +6,7 @@ description: Follow the documented openCenter workflow for initializing, inspect
 doc_type: tutorial
 audience: openCenter users
 tags: [getting-started, configuration]
-last_updated: 2026-11-02
+last_updated: 2026-12-06
 ---
 # Getting Started with openCenter
 
@@ -101,7 +101,7 @@ opencenter cluster deploy my-org/demo
 Deployment uses the provider selected in the configuration. It records state,
 acquires an operation lock, and can be resumed after a failed step. Useful
 options are `--dry-run`, `--restart`, `--step`, `--from-step`, `--kubeconfig`,
-`--log`, and `--break-lock`.
+`--log`, `--break-lock`, `--debug`, and `--container-runtime` (kind only).
 
 The repository workflow marks deployment as work in progress because its test
 harness has no infrastructure. A successful local validation or generation is

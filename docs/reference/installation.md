@@ -6,7 +6,7 @@ description: "Install the openCenter CLI and the opencenter-local plugin with sc
 doc_type: how-to
 audience: "all users"
 tags: [installation, cli, plugins, release]
-last_updated: 2026-11-02
+last_updated: 2026-12-06
 ---
 # Install the CLI
 
@@ -40,7 +40,7 @@ recorded checksum. See
 
 | Flag | Environment variable | Default | Effect |
 | --- | --- | --- | --- |
-| `-v`, `--version <ver>` | `OPENCENTER_VERSION` | latest release | Version to install. Accepts `v1.0.0-rc07` or `1.0.0-rc07`. |
+| `-v`, `--version <ver>` | `OPENCENTER_VERSION` | latest release | Version to install. Accepts `1.0.0-rc09` or `v1.0.0-rc09`; only the unprefixed form names a real tag. |
 | `-b`, `--bin-dir <dir>` | `BIN_DIR` (or `INSTALL_DIR`) | `/usr/local/bin` as root, else `~/.local/bin` | Directory for the CLI binary. |
 | `-p`, `--plugins-dir <dir>` | `OPENCENTER_PLUGINS_DIR` | `<config-dir>/plugins` | Directory for the plugin and its checksum registration. |
 | `--no-checksum` | `VERIFY_CHECKSUM=false` | verification on | Skip SHA-256 verification. |
@@ -53,14 +53,15 @@ Flags take precedence over environment variables.
 
 With no version specified the installer queries the GitHub releases API for the
 latest release, falling back to the full releases list when every release is a
-prerelease, and finally to the default baked into the script if the API is
-unreachable or rate-limited. The resolved value is echoed as
-`==> Found release <tag>`; `--dry-run` prints `Target Release: <tag> (<version>)`.
+prerelease, and finally to the version baked into the script
+(`DEFAULT_FALLBACK_VERSION`) if the API is unreachable or rate-limited. That baked
+value ages — treat it as a floor, not the current release. The resolved value is
+echoed as `==> Found release <tag>`; `--dry-run` prints `Target Release: <tag> (<version>)`.
 
 Release tags in this repository have not been tagged consistently — some carry
 a `v` prefix, some do not — so the installer normalizes any requested version to
-`v<version>` and also tries the unprefixed tag. `--version 1.0.0-rc06` resolves
-to the tag `1.0.0-rc06`; `--version v1.0.0-rc07` resolves to `v1.0.0-rc07`.
+`v<version>` and also tries the unprefixed tag. `--version 1.0.0-rc08` resolves
+to the tag `1.0.0-rc08`; `--version v1.0.0-rc09` resolves to the tag `1.0.0-rc09`.
 
 ## Asset naming
 
@@ -72,9 +73,9 @@ opencenter-local-<version>-<os>-<arch>    # plugin
 ```
 
 `<os>` and `<arch>` come from `uname` and are normalized to the release naming
-(`Darwin` → `darwin`, `x86_64` → `amd64`, `aarch64` → `arm64`). A missing
-expected asset is a warning, not a failure, so a release that ships only the
-CLI still installs.
+(`Darwin` → `darwin`, `x86_64` → `amd64`, `aarch64` → `arm64`). A missing plugin
+asset is a warning, not a failure, so a release that ships only the CLI still
+installs; a missing CLI asset fails the install outright.
 
 ## Checksum provenance
 

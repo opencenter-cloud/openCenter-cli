@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-09-25
+last_updated: 2026-12-06
 id: cluster-lifecycle-map
 title: "Explain the Cluster Lifecycle"
 sidebar_label: Cluster Lifecycle
@@ -21,8 +21,9 @@ tags: [clusters, lifecycle, bootstrap, gitops, providers]
 | Validate/doctor | readiness / `internal/cluster` | [`internal/cluster/validate_service.go`](../../internal/cluster/validate_service.go) → `ValidateService.Validate`; [`cmd/cluster_validate.go`](../../cmd/cluster_validate.go) → `newClusterValidateCmd` | v2 validator, shared validation, optional provider discovery; [`cmd/cluster_validate_integration_test.go`](../../cmd/cluster_validate_integration_test.go) |
 | Generate | GitOps orchestration / `internal/cluster` | [`internal/cluster/setup_service.go`](../../internal/cluster/setup_service.go) → `SetupService.Setup`, `generateGitOpsManifestsWithPromotion` | v2 config, SOPS, `gitops.GenerateClusterTree`, optional OpenTofu; [`cmd/cluster_generate_render_integration_test.go`](../../cmd/cluster_generate_render_integration_test.go) |
 | Deploy/bootstrap | lifecycle / `internal/cluster` | [`internal/cluster/bootstrap_service.go`](../../internal/cluster/bootstrap_service.go) → `BootstrapService.Bootstrap`, `buildBootstrapSteps` | provider-specific `lifecycleBootstrapProvider`, `security.CommandRunner`, persisted `bootstrap-state.json`; [`internal/cluster/bootstrap_provider_infra_test.go`](../../internal/cluster/bootstrap_provider_infra_test.go) |
-| Destroy | lifecycle / `internal/cluster` | [`internal/cluster/destroy_service.go`](../../internal/cluster/destroy_service.go) → `DestroyInfrastructure`, `getDestroyProvider` | OpenTofu, Kind, or Magnum destroy provider; [`internal/cluster/destroy_service_test.go`](../../internal/cluster/destroy_service_test.go) |
+| Destroy | lifecycle / `internal/cluster` + `cmd` | [`cmd/cluster_destroy.go`](../../cmd/cluster_destroy.go) → `destroyClusterInfrastructure` (`:290-`); [`internal/cluster/destroy_service.go`](../../internal/cluster/destroy_service.go) → `DestroyService`, `NewDestroyService`, methods `DestroyInfrastructure`, `getDestroyProvider`, `SupportsInfraDestroy` | Routing splits: **Kind** is destroyed in `cmd` via `kindprovider.DeleteCluster` (`cluster_destroy.go:294-309,543`), never through `DestroyService`; **OpenStack/VMware** use `newOpenStackDestroyProvider` (OpenTofu), **Magnum** uses `newMagnumDestroyProvider`. `DestroyService.getDestroyProvider` itself has no kind branch — Kind support lives in the command, not the service (`destroy_service.go:219-232`); [`internal/cluster/destroy_service_test.go`](../../internal/cluster/destroy_service_test.go) |
 | Day-2 service/pool/drift/backup/lock | command + bounded subsystems | [`cmd/cluster_service.go`](../../cmd/cluster_service.go), [`cmd/cluster_pool.go`](../../cmd/cluster_pool.go), [`cmd/cluster_drift.go`](../../cmd/cluster_drift.go), [`cmd/cluster_backup.go`](../../cmd/cluster_backup.go), [`cmd/cluster_lock.go`](../../cmd/cluster_lock.go) | These do not own generation or config loading; see [operations map](import-operations-and-resilience.md) |
+| Reconcile | GitOps day-2 / `internal/cluster` | [`internal/cluster/reconcile_service.go`](../../internal/cluster/reconcile_service.go) → `ReconcileService`, `ReconcileWithConfig`; [`cmd/cluster_reconcile.go`](../../cmd/cluster_reconcile.go) → `newClusterReconcileCmd` | Scoped service re-render, git commit/push, optional `SkipFlux`; also called from the deploy `openstack-gitops-push` step; [`cmd/cluster_reconcile_test.go`](../../cmd/cluster_reconcile_test.go) |
 | Import entry | adoption / `internal/importer` | [`cmd/cluster_import.go`](../../cmd/cluster_import.go) → scan/report/apply constructors | Separate entry into existing repositories; see [Import map](import-operations-and-resilience.md) |
 
 ## Actual paths
@@ -38,8 +39,21 @@ cluster generate
   -> SetupService.Setup -> load + ValidateForGeneration
   -> gitops.GenerateClusterTree (see GitOps map)
 cluster deploy
-  -> BootstrapService.Bootstrap -> provider BuildSteps
+  -> BootstrapService.Bootstrap -> buildBootstrapSteps provider switch -> provider BuildSteps
   -> bootstrap state + sanitized external commands -> endpoint/readiness
+  -> (openstack, and shared vmware/baremetal path) conditional post-deploy steps, appended only when
+     a GitOps token + configured git URL exist (bootstrap_provider_infra.go:373-450):
+       openstack-install-network-plugin     openstack_network_plugin.go:17,55
+       openstack-flux-bootstrap             openstack_flux_bootstrap.go:14
+       reconcile-sops-age-secret            sops_age_secret.go:27
+       bind-network-outputs                 network_output_binding.go:36
+       rerender-ccm-network-values          network_output_binding.go:39
+       openstack-gitops-push                bootstrap_provider_infra.go:35
+       wait-for-cloud-controller-manager    bootstrap_wait_ccm.go:24
+       reconcile-grafana-admin-secret       admin_secrets.go:12
+cluster reconcile
+  -> cmd/cluster_reconcile.go -> ReconcileService (reconcile_service.go) -> scoped re-render + git push (SkipFlux option)
+     also invoked in-process by openstack-gitops-push (bootstrap_provider_infra.go:487)
 cluster destroy
   -> DestroyService.DestroyInfrastructure -> destroy provider BuildSteps
 ```

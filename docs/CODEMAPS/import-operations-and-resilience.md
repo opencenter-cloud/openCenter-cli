@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-09-25
+last_updated: 2026-12-06
 id: import-operations-and-resilience
 title: "Explain Import Operations and Resilience"
 sidebar_label: Import and Resilience
@@ -16,9 +16,10 @@ These are adoption and day-2 capabilities. They consume the validated config/pat
 
 | Feature | Subsystem / package | File → symbol | Dependencies and evidence |
 |---|---|---|---|
-| Import scan | importer / `internal/importer` | [`internal/importer/scanner.go`](../../internal/importer/scanner.go) → `NewScanner`, `Scanner.ScanRepo`, `scanCluster` | README/legacy/GitOps sources, detectors, v2 defaults, evidence/confidence/conflicts; [`cmd/cluster_import_test.go`](../../cmd/cluster_import_test.go) |
+| Import scan | importer / `internal/importer` | [`internal/importer/scanner.go`](../../internal/importer/scanner.go) → `NewScanner`, `Scanner.ScanRepo`, `scanCluster`; [`internal/importer/detectors.go`](../../internal/importer/detectors.go), [`protected.go`](../../internal/importer/protected.go), [`namespace_registry.go`](../../internal/importer/namespace_registry.go) | README/legacy/GitOps sources, detectors, v2 defaults, evidence/confidence/conflicts; [`cmd/cluster_import_test.go`](../../cmd/cluster_import_test.go) |
+| Live-cluster import | importer live snapshot / `internal/importer` | [`internal/importer/live.go`](../../internal/importer/live.go) → `CollectLiveSnapshot`, `BuildLiveImportResult`; [`internal/importer/terraform.go`](../../internal/importer/terraform.go) | Reads a running cluster (kubeconfig) into a `ClusterImportResult` instead of scanning a repo; same apply path as scan-based import |
 | Import artifact/report | importer / `internal/importer` | [`internal/importer/store.go`](../../internal/importer/store.go) → `ArtifactStore`; [`internal/importer/report.go`](../../internal/importer/report.go) → `RenderScanResult` | persisted scan result, text/JSON/YAML report |
-| Import apply | importer write plan | [`internal/importer/write_plan.go`](../../internal/importer/write_plan.go) → `PrepareClusterWritePlan`, `SelectApprovedFields`, `ApplyClusterWritePlan` | PathResolver, public YAML patch, backup, explicit confirmation; [`cmd/cluster_import.go`](../../cmd/cluster_import.go) |
+| Import apply | importer write plan | [`internal/importer/write_plan.go`](../../internal/importer/write_plan.go) → `PrepareClusterWritePlan`, `ApplyClusterWritePlan`; [`internal/importer/apply.go`](../../internal/importer/apply.go) → `SelectApprovedFields` | PathResolver, public YAML patch, backup, explicit confirmation; [`cmd/cluster_import.go`](../../cmd/cluster_import.go) |
 | Drift | operations/cloud | [`internal/operations/drift_detector.go`](../../internal/operations/drift_detector.go) → `DriftDetector`, `NewDriftDetector`; [`internal/cloud/factory.go`](../../internal/cloud/factory.go) → `CloudProviderFactory` | desired v2 config vs provider state; [`internal/operations/drift_detector_property_test.go`](../../internal/operations/drift_detector_property_test.go) |
 | Backup | operations | [`internal/operations/backup_manager.go`](../../internal/operations/backup_manager.go) → `BackupManager`, `CreateBackup`, `RestoreBackup` | PathResolver/filesystem, tar/gzip, checksums, optional AES-256-GCM; [`internal/operations/backup_manager_test.go`](../../internal/operations/backup_manager_test.go) |
 | Locking | resilience | [`internal/resilience/lock_manager.go`](../../internal/resilience/lock_manager.go) → `LockManager`, `NewLockManager`, `Acquire` | file or Redis backend, TTL/metadata/force-break; [`internal/resilience/lock_manager_test.go`](../../internal/resilience/lock_manager_test.go) |

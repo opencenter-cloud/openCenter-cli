@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-09-25
+last_updated: 2026-12-06
 id: config-system-map
 title: "Explain the Configuration System"
 sidebar_label: Config System
@@ -18,11 +18,11 @@ The authoritative cluster model is `internal/config/v2`. The top-level `internal
 |---|---|---|---|
 | Cluster identity and paths | path resolution / `internal/core/paths` | [`internal/core/paths/resolver.go`](../../internal/core/paths/resolver.go) → `PathResolver`, `NewPathResolverWithRoots`, `Resolve`, `ResolveWithFallback` | Organization-aware `ClusterPaths`; [`internal/core/paths/resolver_test.go`](../../internal/core/paths/resolver_test.go) |
 | Native config load | v2 I/O / `internal/config/v2` | [`internal/config/v2/manager.go`](../../internal/config/v2/manager.go) → `ConfigurationManager.Load`, `loadFromCacheOrDisk`; [`internal/config/v2/io_handler.go`](../../internal/config/v2/io_handler.go) → `ConfigIOHandler` | PathResolver, cache, filesystem, `ConfigLoader`; [`internal/config/v2/io_handler_test.go`](../../internal/config/v2/io_handler_test.go) |
-| Decode/normalize/resolve/hydrate/validate/freeze | v2 pipeline / `internal/config/v2` | [`internal/config/v2/loader.go`](../../internal/config/v2/loader.go) → `LoadFromBytes`, `normalize`, `resolveReferences`, `applyDefaults`, `validate`, `freeze` | `defaults.Hydrator`, `ReferenceResolver`, `Validator`; [`internal/config/v2/loader_test.go`](../../internal/config/v2/loader_test.go) |
+| Decode/normalize/resolve/hydrate/freeze | v2 pipeline / `internal/config/v2` | [`internal/config/v2/loader.go`](../../internal/config/v2/loader.go) → `LoadFromBytes`, `normalize`, `resolveReferences`, `applyDefaults`, `freeze` | `defaults.Hydrator`, `ReferenceResolver`; [`internal/config/v2/loader_test.go`](../../internal/config/v2/loader_test.go) — validation is **not** a `ConfigLoader` stage; it runs in `ConfigurationManager`/`Validator` (next row) |
 | References | resolver / `internal/config/v2` | [`internal/config/v2/resolver.go`](../../internal/config/v2/resolver.go) → `ReferenceResolver.Resolve` | `${ref:}`, `${env:}`, `${file:}`; cycle/depth protection; [`internal/config/v2/resolver_test.go`](../../internal/config/v2/resolver_test.go) |
 | Defaults | defaults / `internal/config/defaults` | [`internal/config/defaults/hydrator.go`](../../internal/config/defaults/hydrator.go) → `NewHydrator`; [`internal/config/defaults/registry.go`](../../internal/config/defaults/registry.go) → `NewRegistry` | Provider/region/service defaults without replacing explicit values; [`internal/config/defaults/hydrator_test.go`](../../internal/config/defaults/hydrator_test.go) |
 | Validation | v2 validator + shared engine | [`internal/config/v2/validator.go`](../../internal/config/v2/validator.go) → `NewValidator`, `defaultValidator.Validate`; [`internal/core/validation/engine.go`](../../internal/core/validation/engine.go) → `ValidationEngine` | Schema, business, provider, deployment, service rules; [`internal/config/v2/validator_pool_test.go`](../../internal/config/v2/validator_pool_test.go) |
-| Atomic save | v2 manager / `internal/config/v2` | [`internal/config/v2/manager.go`](../../internal/config/v2/manager.go) → `ConfigurationManager.Save`; [`internal/config/v2/io_handler.go`](../../internal/config/v2/io_handler.go) → `SaveConfig` | Public encode, validation, backup, atomic filesystem write, cache update |
+| Atomic save | v2 manager / `internal/config/v2` | [`internal/config/v2/manager.go`](../../internal/config/v2/manager.go) → `ConfigurationManager.Save`; [`internal/config/v2/io_handler.go`](../../internal/config/v2/io_handler.go) → `ConfigIOHandler.SaveToFile`, `MarshalConfig` | Public encode, validation, backup, atomic filesystem write, cache update |
 | Schema/editor contract | schema / `internal/config/v2schema` | [`internal/config/v2schema/generator.go`](../../internal/config/v2schema/generator.go) → `Generate` | Generated schema reflects v2 public model; [`internal/config/v2schema/generator_test.go`](../../internal/config/v2schema/generator_test.go) |
 
 ## Actual load path
@@ -32,8 +32,8 @@ cluster identifier
   -> PathResolver.Resolve / ResolveWithFallback
   -> ConfigurationManager.Load
        -> cache lookup
-       -> ConfigIOHandler.LoadConfig
-       -> ConfigLoader.LoadFromFile -> LoadFromBytes
+       -> ConfigIOHandler.LoadFromFile            (ConfigurationManager.loader is a *ConfigIOHandler, manager.go:57)
+       -> ConfigLoader.LoadFromFile -> LoadFromBytes   (ConfigIOHandler delegates to an inner ConfigLoader)
             -> DecodePublicConfig
             -> normalize
             -> ReferenceResolver.Resolve

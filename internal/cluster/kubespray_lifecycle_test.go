@@ -11,6 +11,7 @@ import (
 
 	v2 "github.com/opencenter-cloud/opencenter-cli/internal/config/v2"
 	"github.com/opencenter-cloud/opencenter-cli/internal/core/paths"
+	configservices "github.com/opencenter-cloud/opencenter-cli/internal/config/services"
 )
 
 func TestParseKubesprayLifecycleOutputs(t *testing.T) {
@@ -600,7 +601,44 @@ func TestKubesprayDeployAcceptsPasswordAuthAndSkipsMagnum(t *testing.T) {
 	})
 }
 
-type waitCloudInitRunner struct {
+// TestKubesprayDeploySkipsGateWithoutExternalCCM pins the exemption shape:
+// the credential gate exists for clusters whose nodes carry the
+// cloud-provider-uninitialized taint until the external OpenStack CCM clears
+// it. Providers whose templates render no external cloud provider never
+// carry that taint, and a baremetal config cannot hold OpenStack credentials
+// at all (readiness rejects cloud.* sections), so gating them aborts a deploy
+// that has nothing to authenticate to.
+func TestKubesprayDeploySkipsGateWithoutExternalCCM(t *testing.T) {
+	t.Run("baremetal is exempt", func(t *testing.T) {
+		runner := &fakeLifecycleRunner{}
+		lifecycle := newDeployTestLifecycle(runner, t.TempDir(), nil)
+		cfg := mustNewClusterTestConfig("bm-deploy", "baremetal")
+		if err := lifecycle.deploy(context.Background(), &cfg); err != nil {
+			t.Fatalf("deploy() error = %v, want the no-CCM exemption to apply", err)
+		}
+	})
+
+	t.Run("vmware is exempt", func(t *testing.T) {
+		runner := &fakeLifecycleRunner{}
+		lifecycle := newDeployTestLifecycle(runner, t.TempDir(), nil)
+		cfg := mustNewClusterTestConfig("vmw-deploy", "vmware")
+		if err := lifecycle.deploy(context.Background(), &cfg); err != nil {
+			t.Fatalf("deploy() error = %v, want the no-CCM exemption to apply", err)
+		}
+	})
+
+	t.Run("openstack with openstack-ccm explicitly disabled is exempt", func(t *testing.T) {
+		runner := &fakeLifecycleRunner{}
+		lifecycle := newDeployTestLifecycle(runner, t.TempDir(), nil)
+		cfg := mustNewClusterTestConfig("no-ccm", "openstack")
+		cfg.OpenCenter.Services["openstack-ccm"] = &configservices.DefaultServiceConfig{Enabled: false}
+		if err := lifecycle.deploy(context.Background(), &cfg); err != nil {
+			t.Fatalf("deploy() error = %v, want the disabled-CCM exemption to apply", err)
+		}
+	})
+}
+
+ type waitCloudInitRunner struct {
 	calls     []string
 	deadlines []time.Time
 	err       error

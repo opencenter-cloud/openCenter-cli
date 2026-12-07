@@ -276,6 +276,56 @@ func TestOpenStackBootstrapOrdersSopsSecretBeforeCCMGate(t *testing.T) {
 	}
 }
 
+// TestBaremetalBootstrapSkipsExternalCCMSteps pins the other half of the
+// rc08 CCM gate: baremetal shares the OpenStack step builder, and its
+// kubelet never runs with --cloud-provider=external, so no node carries the
+// uninitialized taint. Shipping the CCM machinery anyway means
+// patch-coredns-toleration patches nothing and wait-for-cloud-controller-manager
+// burns its full 20-minute timeout polling a taint nothing can clear —
+// deploy fails over a cluster that came up schedulable.
+func TestBaremetalBootstrapSkipsExternalCCMSteps(t *testing.T) {
+	ctx := context.Background()
+	resolver := paths.NewPathResolver(t.TempDir())
+	if err := resolver.CreateClusterDirectories(ctx, "bm-steps", "test-org"); err != nil {
+		t.Fatalf("create cluster directories: %v", err)
+	}
+	clusterPaths, err := resolver.Resolve(ctx, "bm-steps", "test-org")
+	if err != nil {
+		t.Fatalf("resolve cluster paths: %v", err)
+	}
+
+	cfg := mustNewClusterTestConfig("bm-steps", "baremetal")
+	cfg.OpenCenter.Meta.Organization = "test-org"
+	cfg.OpenCenter.GitOps.Repository.LocalDir = filepath.Join(t.TempDir(), "repo")
+	cfg.OpenCenter.GitOps.Repository.URL = "https://github.com/example-org/bm-steps-gitops.git"
+	cfg.OpenCenter.GitOps.Auth.Token = &v2.GitOpsTokenAuth{Provider: "github", Owner: "example-org", Token: "test-token"}
+	cfg.OpenTofu.Path = "tofu"
+
+	provider := &openstackBootstrapProvider{runner: &fakeLifecycleRunner{}}
+	steps, err := provider.BuildSteps(&cfg, clusterPaths, &BootstrapOptions{KubeconfigPath: filepath.Join(t.TempDir(), "kubeconfig.yaml")})
+	if err != nil {
+		t.Fatalf("BuildSteps() error = %v", err)
+	}
+	ids := bootstrapStepIDs(steps)
+	for _, unwanted := range []string{waitForCCMStepID, "patch-coredns-toleration"} {
+		for _, id := range ids {
+			if id == unwanted {
+				t.Fatalf("baremetal plan contains %q, which gates on a taint baremetal never carries: %v", unwanted, ids)
+			}
+		}
+	}
+	// The kubespray path itself must still plan.
+	var planned bool
+	for _, id := range ids {
+		if id == "kubespray-deploy" {
+			planned = true
+		}
+	}
+	if !planned {
+		t.Fatalf("baremetal plan lost kubespray-deploy: %v", ids)
+	}
+}
+
 // The CCM is installed by Flux from the SOPS-encrypted overlay, so a re-render
 // that lands after the gate lets the first CCM deployment come up with the blank
 // subnet-id the overlay was rendered with, and the gate observes a CCM configured

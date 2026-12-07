@@ -510,10 +510,18 @@ func (l *kubesprayLifecycle) deploy(ctx context.Context, cfg *v2.Config) error {
 	// registration. A cluster deployed without usable OS_AUTH_URL /
 	// OS_APPLICATION_CREDENTIAL_* comes up Ready, stays tainted, and schedules
 	// nothing; the deploy itself reports success. Failing here costs minutes
-	// instead of the 24 hours that shape cost on kit-kat. Magnum clusters are
-	// excluded: Magnum provisions its own CCM and needs no in-cluster
-	// OpenStack credential.
-	if missing := missingCCMCredentialKeys(env); len(missing) > 0 && !isMagnumProvider(cfg) {
+	// instead of the 24 hours that shape cost on kit-kat.
+	//
+	// The gate applies only when an external OpenStack CCM will actually run:
+	// kubelet runs with --cloud-provider=external only where the template sets
+	// it (main-default.tf.tpl), and the CCM is the openstack-ccm GitOps
+	// service. Magnum runs its own CCM, and providers whose templates render
+	// no external cloud provider (baremetal, vmware) never carry the taint and
+	// disable openstack-ccm in NewV2Default — a baremetal config cannot even
+	// hold cloud.openstack without failing readiness. Gating those clusters on
+	// OpenStack credentials aborts a deploy that has nothing to authenticate
+	// to, so gate on the service plus the provider that consumes the creds.
+	if missing := missingCCMCredentialKeys(env); len(missing) > 0 && externalOpenStackCCMRuns(cfg) {
 		return fmt.Errorf("kubespray deploy aborted: missing in the deploy environment: %s. The external cloud controller manager cannot authenticate without them, so every node would keep the %s taint and nothing would schedule. Bind the cluster to a cloud with `opencenter cluster provider openstack`, then re-run deploy", strings.Join(missing, ", "), cloudProviderInitTaintKey)
 	}
 	ansiblePlaybook := filepath.Join(l.venvPath, "bin", "ansible-playbook")
@@ -703,12 +711,18 @@ func missingCCMCredentialKeys(env map[string]string) []string {
 	return missing
 }
 
-// isMagnumProvider reports whether the cluster is provisioned by Magnum, which
-// runs its own cloud controller manager and therefore needs no in-cluster
-// OpenStack credential.
-func isMagnumProvider(cfg *v2.Config) bool {
+// externalOpenStackCCMRuns reports whether the cluster depends on the
+// external OpenStack cloud controller manager to become schedulable: the
+// openstack-ccm service is enabled (baremetal and vmware defaults disable
+// it; Magnum never enables it and runs its own CCM) and the provider is
+// OpenStack, the only provider whose template renders
+// kubelet_cloud_provider = "external". This is the single predicate for
+// every cloud-provider-external bootstrap gate — the credential gate here,
+// the CoreDNS toleration patch, and the wait-for-CCM poll must agree, or a
+// provider with no CCM is blocked by machinery built for one.
+func externalOpenStackCCMRuns(cfg *v2.Config) bool {
 	if cfg == nil {
 		return false
 	}
-	return strings.EqualFold(strings.TrimSpace(cfg.Provider()), "magnum")
+	return cfg.IsOpenStack() && cfg.IsServiceEnabled("openstack-ccm")
 }

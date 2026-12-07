@@ -970,8 +970,17 @@ func (r *readinessBuilder) requireNonPlaceholder(category ValidationCategory, pa
 	}
 }
 
+// IsServiceEnabled reports whether the named service is enabled in the
+// cluster config (declared services or managed services). A provider default
+// that disables a service (for example baremetal disabling openstack-ccm)
+// reports false, which is what callers gating on "the service will actually
+// run" need.
+func (c Config) IsServiceEnabled(serviceName string) bool {
+	return serviceEnabledInMap(c.OpenCenter.Services, serviceName) || serviceEnabledInMap(c.OpenCenter.ManagedServices, serviceName)
+}
+
 func serviceEnabled(cfg *Config, serviceName string) bool {
-	return serviceEnabledInMap(cfg.OpenCenter.Services, serviceName) || serviceEnabledInMap(cfg.OpenCenter.ManagedServices, serviceName)
+	return cfg.IsServiceEnabled(serviceName)
 }
 
 func serviceEnabledInMap(servicesMap ServiceMap, serviceName string) bool {

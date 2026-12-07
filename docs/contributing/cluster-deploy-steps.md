@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-11-05
+last_updated: 2026-12-07
 id: cluster-deploy-steps
 title: "cluster deploy — Step Matrix per Provider"
 sidebar_label: cluster deploy — Step Matrix
@@ -73,12 +73,12 @@ step list. The Kind column replaces rows 1–18 with the Kind-only sequence belo
 | 9 | `kubespray-export-kubeconfig` | ✔* | ✔* | ✔* |
 | 10 | `openstack-normalize-kubeconfig` | ✔ | ✔ | ✔ |
 | 11 | `openstack-install-network-plugin` | ✔ | ✔ | ✔ |
-| 12 | `patch-coredns-toleration` | ✔ | ✔ | ✔ |
+| 12 | `patch-coredns-toleration` | ✔ | — | — |
 | 13 | `openstack-flux-bootstrap` | ✔* | ✔* | ✔* |
 | 14 | `reconcile-sops-age-secret` | ✔* | ✔* | ✔* |
 | 15 | `rerender-ccm-network-values` | ✔* | — | — |
 | 16 | `openstack-gitops-push` | ✔* | ✔* | ✔* |
-| 17 | `wait-for-cloud-controller-manager` | ✔* | ✔* | ✔* |
+| 17 | `wait-for-cloud-controller-manager` | ✔* | — | — |
 | 18 | `reconcile-grafana-admin-secret` | ✔* | ✔* | ✔* |
 
 `bind-network-outputs` (row 4) is emitted inside the Kubespray group, between
@@ -154,7 +154,18 @@ and `internal/cluster/bootstrap_provider_infra_test.go`.
   `opentofu-init` → `opentofu-apply` → `kubespray-prepare` →
   `kubespray-wait-cloudinit` → `kubespray-os-hardening` → `kubespray-deploy` →
   `kubespray-export-kubeconfig` → `openstack-normalize-kubeconfig` →
-  `openstack-install-network-plugin` → `patch-coredns-toleration`
+  `openstack-install-network-plugin`
+
+Rows 12 (`patch-coredns-toleration`) and 17
+(`wait-for-cloud-controller-manager`) are absent from the VMware/Baremetal
+lists: both gate on the `node.cloudprovider.kubernetes.io/uninitialized`
+taint, which only exists when kubelet runs with `--cloud-provider=external`,
+and only the OpenStack template renders that. The steps are emitted solely
+when `externalOpenStackCCMRuns` holds (`IsOpenStack()` and the
+`openstack-ccm` service enabled; `NewV2Default` disables that service for
+baremetal and VMware). The OpenStack credential check in `kubespray-deploy`
+uses the same predicate.
+
 - **Kind (Gitea):** `kind-create` → `kind-export-kubeconfig` →
   `kind-label-workers` → `kind-install-cni` → `gitea-attach-kind` →
   `flux-bootstrap` → `reconcile-sops-age-secret` →

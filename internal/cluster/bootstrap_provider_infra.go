@@ -380,7 +380,11 @@ func (p *openstackBootstrapProvider) BuildSteps(cfg *v2.Config, clusterPaths *pa
 	// DNS is available before Flux bootstraps. Without this, CoreDNS cannot schedule
 	// on tainted nodes, source-controller cannot resolve external endpoints, and the
 	// GitRepository never becomes Ready — blocking CCM installation indefinitely.
-	steps = append(steps, p.buildCoreDNSTolerationStep(opts.KubeconfigPath))
+	// Only clusters whose kubelet runs with --cloud-provider=external ever carry
+	// that taint (see externalOpenStackCCMRuns), so baremetal/vmware skips it.
+	if externalOpenStackCCMRuns(cfg) {
+		steps = append(steps, p.buildCoreDNSTolerationStep(opts.KubeconfigPath))
+	}
 
 	// Flux bootstrap runs after the CNI is installed so the cluster is
 	// network-ready when FluxCD source-controller starts reconciling.
@@ -441,8 +445,14 @@ func (p *openstackBootstrapProvider) BuildSteps(cfg *v2.Config, clusterPaths *pa
 		steps = append(steps, p.buildGitOpsPushStep(cfg, clusterPaths, opts))
 		// The CCM is installed by Flux, so its effect can only be observed
 		// after bootstrap. This gate is what turns "cluster is up" into
-		// "cluster can actually run workloads".
-		steps = append(steps, p.buildWaitForCCMStep(opts.KubeconfigPath))
+		// "cluster can actually run workloads". Skipped when no external CCM
+		// will run (baremetal/vmware/magnum): with kubelet not running
+		// --cloud-provider=external, no node ever carries the uninitialized
+		// taint, so the poll would burn its full timeout on a cluster that is
+		// already schedulable.
+		if externalOpenStackCCMRuns(cfg) {
+			steps = append(steps, p.buildWaitForCCMStep(opts.KubeconfigPath))
+		}
 		// No opencenter-base credential Secret is created: the shared
 		// openCenter-gitops-base repository is public, so its GitRepository
 		// source is rendered anonymously (no secretRef).

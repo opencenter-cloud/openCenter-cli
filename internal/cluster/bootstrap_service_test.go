@@ -1055,8 +1055,10 @@ func TestBootstrapService_DryRunVMwareBuildsPlan(t *testing.T) {
 		t.Fatalf("provider = %q, want vmware", result.Plan.Provider)
 	}
 	// No bind-network-outputs: the vmware template declares no openstack-nova
-	// module, so there are no network/subnet outputs to sync.
-	wantIDs := []string{"preflight", "opentofu-init", "opentofu-apply", "kubespray-prepare", "kubespray-wait-cloudinit", "kubespray-os-hardening", "kubespray-deploy", "kubespray-export-kubeconfig", "openstack-normalize-kubeconfig", "openstack-install-network-plugin", "patch-coredns-toleration"}
+	// module, so there are no network/subnet outputs to sync. No
+	// patch-coredns-toleration either: vmware kubelet runs without
+	// --cloud-provider=external, so no node ever carries the taint to tolerate.
+	wantIDs := []string{"preflight", "opentofu-init", "opentofu-apply", "kubespray-prepare", "kubespray-wait-cloudinit", "kubespray-os-hardening", "kubespray-deploy", "kubespray-export-kubeconfig", "openstack-normalize-kubeconfig", "openstack-install-network-plugin"}
 	if got := planStepIDs(result.Plan); strings.Join(got, ",") != strings.Join(wantIDs, ",") {
 		t.Fatalf("plan steps = %v, want %v", got, wantIDs)
 	}
@@ -1197,8 +1199,10 @@ func TestBootstrapService_DryRunBaremetalBuildsPlan(t *testing.T) {
 		t.Fatalf("provider = %q, want baremetal", result.Plan.Provider)
 	}
 	// No bind-network-outputs: the baremetal template declares no openstack-nova
-	// module, so there are no network/subnet outputs to sync.
-	wantIDs := []string{"preflight", "opentofu-init", "opentofu-apply", "kubespray-prepare", "kubespray-wait-cloudinit", "kubespray-os-hardening", "kubespray-deploy", "kubespray-export-kubeconfig", "openstack-normalize-kubeconfig", "openstack-install-network-plugin", "patch-coredns-toleration"}
+	// module, so there are no network/subnet outputs to sync. No
+	// patch-coredns-toleration either: baremetal kubelet runs without
+	// --cloud-provider=external, so no node ever carries the taint to tolerate.
+	wantIDs := []string{"preflight", "opentofu-init", "opentofu-apply", "kubespray-prepare", "kubespray-wait-cloudinit", "kubespray-os-hardening", "kubespray-deploy", "kubespray-export-kubeconfig", "openstack-normalize-kubeconfig", "openstack-install-network-plugin"}
 	if got := planStepIDs(result.Plan); strings.Join(got, ",") != strings.Join(wantIDs, ",") {
 		t.Fatalf("plan steps = %v, want %v", got, wantIDs)
 	}

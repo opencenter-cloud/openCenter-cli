@@ -49,7 +49,7 @@ cluster deploy
        bind-network-outputs                 network_output_binding.go:36
        rerender-ccm-network-values          network_output_binding.go:39
        openstack-gitops-push                bootstrap_provider_infra.go:35
-       wait-for-cloud-controller-manager    bootstrap_wait_ccm.go:24
+       wait-for-cloud-controller-manager    bootstrap_wait_ccm.go:24   (only when externalOpenStackCCMRuns: kubespray_lifecycle.go:723; same gate on patch-coredns-toleration)
        reconcile-grafana-admin-secret       admin_secrets.go:12
 cluster reconcile
   -> cmd/cluster_reconcile.go -> ReconcileService (reconcile_service.go) -> scoped re-render + git push (SkipFlux option)

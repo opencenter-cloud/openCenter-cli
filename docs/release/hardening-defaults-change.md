@@ -79,3 +79,8 @@ The dry-run deploy plan shows whether the hardening step is scheduled:
 ```bash
 opencenter --dry-run cluster deploy ORG/CLUSTER
 ```
+
+Baremetal clusters render the same two fields from `main-baremetal.tf.tpl`;
+the grep above applies unchanged, and `deployment.method: kubespray` with
+`opencenter.infrastructure.provider: baremetal` schedules the same
+`kubespray-os-hardening` step.

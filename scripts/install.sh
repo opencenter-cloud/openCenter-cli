@@ -5,7 +5,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/opencenter-cloud/openCenter-cli/main/scripts/install.sh | bash
 #
 # Options (via flags or environment variables):
-#   -v, --version <ver>      Install a specific version (e.g. v1.0.0-rc07)
+#   -v, --version <ver>      Install a specific version (e.g. 1.0.0-rc09)
 #   -b, --bin-dir <dir>      Directory to install binaries (default: /usr/local/bin or ~/.local/bin)
 #   -p, --plugins-dir <dir>  Directory to install plugins (default: ~/.config/opencenter/plugins)
 #   --no-checksum            Skip SHA-256 checksum verification
@@ -22,7 +22,7 @@
 set -euo pipefail
 
 REPO="opencenter-cloud/openCenter-cli"
-DEFAULT_FALLBACK_VERSION="v1.0.0-rc07"
+DEFAULT_FALLBACK_VERSION="1.0.0-rc09"
 
 VERSION="${OPENCENTER_VERSION:-}"
 BIN_DIR="${BIN_DIR:-${INSTALL_DIR:-}}"
@@ -39,7 +39,7 @@ Usage:
   ./scripts/install.sh [options]
 
 Options:
-  -v, --version <version>    Version to install (e.g., v1.0.0-rc07). Default: latest
+  -v, --version <version>    Version to install (e.g., 1.0.0-rc09). Default: latest
   -b, --bin-dir <dir>        Directory for the CLI binary (default: /usr/local/bin as root, else ~/.local/bin)
   -p, --plugins-dir <dir>    Directory to install plugins (default: ~/.config/opencenter/plugins)
   --no-checksum              Skip checksum verification
@@ -157,8 +157,8 @@ PLUGIN_ASSET="opencenter-local-${VERSION_NUM}-${OS}-${ARCH}"
 CHECKSUMS_ASSET="checksums.txt"
 BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
 
-# Resolve the release tag: GitHub releases in this repository have been tagged
-# both with and without the leading "v" (v1.0.0-rc07 vs 1.0.0-rc06). Probe the
+# Resolve the release tag: releases here are tagged bare, but the installer has
+# accepted a "v" prefix from users for as long as it has existed. Probe the
 # checksums manifest, which every release publishes, and fall back to the
 # unprefixed tag. A manifest that resolves under neither spelling means the
 # version does not exist, so fail here rather than printing a plan -- or

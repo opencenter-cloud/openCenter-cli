@@ -6,7 +6,7 @@ description: "Initialize a new cluster configuration (non-interactive)"
 doc_type: reference
 audience: "operators, developers"
 tags: [cli, reference]
-last_updated: "2026-11-05"
+last_updated: "2026-12-07"
 ---
 ## opencenter cluster init
 
@@ -25,7 +25,7 @@ command-line flags with dot notation.
 This command generates schema version "2.0" configuration only.
 
 The configuration is created in an organization-based directory structure:
-  ~/.config/opencenter/clusters/<organization>/<cluster>/
+  ~/.config/opencenter/clusters/blueprints/<organization>/<cluster>/
 
 By default, the organization is set to "opencenter". Use --org to specify a different organization.
 

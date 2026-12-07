@@ -54,7 +54,7 @@ Common Workflow:
      opencenter cluster deploy acme/prod
 
 Configuration files are stored in organization-based directories:
-  ~/.config/opencenter/clusters/<organization>/<cluster>/`,
+  ~/.config/opencenter/clusters/blueprints/<organization>/<cluster>/`,
 		Example: `  # Create a cluster config
   opencenter cluster init prod --org acme
 

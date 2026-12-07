@@ -20,13 +20,13 @@ import (
 
 // checkProviderAvailability returns an error if the given provider is planned
 // but not yet implemented. Planned providers (aws, gcp, azure) are rejected
-// with a message listing the currently supported providers.
+// with a message listing every provider the CLI actually accepts.
 func checkProviderAvailability(provider string) error {
 	provider = strings.ToLower(strings.TrimSpace(provider))
 	planned := map[string]bool{"aws": true, "gcp": true, "azure": true}
 	if planned[provider] {
 		return fmt.Errorf("provider %q is planned for a future release and not yet available. "+
-			"Supported providers: openstack, vmware, kind, baremetal", provider)
+			"Supported providers: openstack, vmware, kind, baremetal, magnum", provider)
 	}
 	return nil
 }

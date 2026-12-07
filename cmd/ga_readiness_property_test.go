@@ -716,7 +716,7 @@ func TestProperty_LogLevelPrecedenceIntegration(t *testing.T) {
 func TestProperty_PlannedProvidersRejectedWithAlternatives(t *testing.T) {
 	plannedProviders := []string{"aws", "gcp", "azure"}
 	supportedProviders := []string{"openstack", "vmware", "kind", "baremetal", "magnum"}
-	advertisedProviders := []string{"openstack", "vmware", "kind", "baremetal"}
+	advertisedProviders := []string{"openstack", "vmware", "kind", "baremetal", "magnum"}
 
 	f := func(index uint8) bool {
 		// Test planned providers are rejected

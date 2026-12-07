@@ -86,7 +86,7 @@ command-line flags with dot notation.
 This command generates schema version "2.0" configuration only.
 
 The configuration is created in an organization-based directory structure:
-  ~/.config/opencenter/clusters/<organization>/<cluster>/
+  ~/.config/opencenter/clusters/blueprints/<organization>/<cluster>/
 
 By default, the organization is set to "opencenter". Use --org to specify a different organization.
 

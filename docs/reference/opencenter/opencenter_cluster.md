@@ -6,7 +6,7 @@ description: "Manage cluster configurations"
 doc_type: reference
 audience: "operators, developers"
 tags: [cli, reference]
-last_updated: "2026-11-05"
+last_updated: "2026-12-07"
 ---
 ## opencenter cluster
 
@@ -37,7 +37,7 @@ Common Workflow:
      opencenter cluster deploy acme/prod
 
 Configuration files are stored in organization-based directories:
-  ~/.config/opencenter/clusters/<organization>/<cluster>/
+  ~/.config/opencenter/clusters/blueprints/<organization>/<cluster>/
 
 ```
 opencenter cluster [flags]
